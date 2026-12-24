@@ -935,6 +935,52 @@ def run_dsp_check(
 ) -> bool:
     """Verifies DSP crossfeed selectivity/parity (Part A) and soft-clipper knee (Part B)."""
     all_ok = True
+    ser: Any = None
+    orig_cf = 0
+    orig_sc = 0
+    orig_eq = 0
+
+    if serial is not None and hil_utils is not None and dsp_ab is not None:
+        try:
+            port = hil_utils.detect_stlink_serial_port()
+            ser = serial.Serial(port, hil_utils.DEFAULT_BAUD, timeout=0.05)
+            time.sleep(0.05)
+            orig_ack = dsp_ab.send_cmd(ser, "?")
+            if orig_ack is not None:
+                orig_cf = int(orig_ack.get("cf", 0))
+                orig_sc = int(orig_ack.get("sc", 0))
+                orig_eq = int(orig_ack.get("eq", 0))
+            dsp_ab.send_line_cmd(ser, "E0")
+            dsp_ab.send_cmd(ser, "1")
+            ack_on = dsp_ab.send_cmd(ser, "s")
+            if ack_on is not None:
+                print(f"  DSP check active config: {dsp_ab.format_ack_status(ack_on)}")
+        except Exception as exc:
+            print(f"  [WARN] Could not configure DSP via ST-LINK ({exc}); testing current state.")
+            if ser is not None:
+                ser.close()
+                ser = None
+
+    try:
+        return _run_dsp_check_body(playback_dev, capture_dev, level_dbfs, telem_before, all_ok)
+    finally:
+        if ser is not None:
+            try:
+                cf_cmd = str(orig_cf) if 0 <= orig_cf <= 4 else "0"
+                dsp_ab.send_cmd(ser, cf_cmd)
+                dsp_ab.send_cmd(ser, "s" if orig_sc == 1 else "x")
+                dsp_ab.send_line_cmd(ser, "E1" if orig_eq == 1 else "E0")
+            finally:
+                ser.close()
+
+
+def _run_dsp_check_body(
+    playback_dev: str,
+    capture_dev: str,
+    level_dbfs: float,
+    telem_before: dict[str, Any] | None,
+    all_ok: bool,
+) -> bool:
 
     # Part A: Crossfeed selectivity & 48k/96k parity
     print(f"\n=== DSP Check Part A: Crossfeed Selectivity & 48k/96k Parity ({level_dbfs:.1f} dBFS) ===")

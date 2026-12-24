@@ -39,7 +39,8 @@ void SimpleDspPipeline::PublishCompiledCoeffs() noexcept {
   active_slot_.store(next, std::memory_order_release);
 }
 
-void SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
+CLAK2_AXI_COLD void
+SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
   if (sample_rate_hz == 0U) {
     return;
   }
@@ -47,7 +48,8 @@ void SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
   PublishCompiledCoeffs();
 }
 
-void SimpleDspPipeline::SetConfig(const DspConfig &config) noexcept {
+CLAK2_AXI_COLD void
+SimpleDspPipeline::SetConfig(const DspConfig &config) noexcept {
   current_config_ = config;
   PublishCompiledCoeffs();
 }

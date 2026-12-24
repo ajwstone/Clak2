@@ -22,7 +22,10 @@ TEST(UsbDescriptorsTest, DeviceDescriptorMatchesUsb20FullSpeedSpec) {
   ASSERT_EQ(dev.size(), size_t{18U});
   EXPECT_EQ(dev[0], uint8_t{18U});
   EXPECT_EQ(dev[1], uint8_t{0x01U});               // DEVICE descriptor type
-  EXPECT_EQ(ReadLe16(dev, 2U), uint16_t{0x0200U}); // bcdUSB = 2.00
+  EXPECT_EQ(ReadLe16(dev, 2U), uint16_t{0x0210U}); // bcdUSB = 2.10 (BOS)
+  EXPECT_EQ(dev[4], uint8_t{0xEFU});               // Miscellaneous class
+  EXPECT_EQ(dev[5], uint8_t{0x02U});               // Common subclass
+  EXPECT_EQ(dev[6], uint8_t{0x01U});               // IAD protocol
   EXPECT_EQ(dev[7], uint8_t{64U});                 // bMaxPacketSize0 = 64
   EXPECT_EQ(ReadLe16(dev, 8U), kUsbVendorId);
   EXPECT_EQ(ReadLe16(dev, 10U), kUsbProductId);
@@ -40,10 +43,14 @@ TEST(UsbDescriptorsTest, ConfigDescriptorStructureAndEndpointsAreValid) {
   EXPECT_EQ(static_cast<size_t>(ReadLe16(cfg, 2U)), cfg.size());
   EXPECT_EQ(cfg[4], kTotalInterfaces);
 
+  bool seen_iad_audio = false;
   bool seen_itf_ac = false;
   bool seen_itf_as_alt0 = false;
   bool seen_itf_as_alt1 = false;
   bool seen_itf_as_alt2 = false;
+  bool seen_itf_vendor = false;
+  bool seen_vendor_ep_out = false;
+  bool seen_vendor_ep_in = false;
 
   uint8_t current_itf = 0xFFU;
   uint8_t current_alt = 0xFFU;
@@ -62,7 +69,15 @@ TEST(UsbDescriptorsTest, ConfigDescriptorStructureAndEndpointsAreValid) {
     ASSERT_LE(offset + len, cfg.size());
     const uint8_t desc_type = cfg[offset + 1U];
 
-    if (desc_type == 0x04U) {
+    if (desc_type == 0x0BU) {
+      // Interface Association Descriptor (Audio function: interfaces 0..1)
+      ASSERT_EQ(len, uint8_t{8U});
+      EXPECT_EQ(cfg[offset + 2U], kItfAudioControl);
+      EXPECT_EQ(cfg[offset + 3U], uint8_t{2U});
+      EXPECT_EQ(cfg[offset + 4U], uint8_t{0x01U}); // Audio
+      EXPECT_EQ(cfg[offset + 5U], uint8_t{0x01U}); // Audio Control
+      seen_iad_audio = true;
+    } else if (desc_type == 0x04U) {
       // Standard Interface Descriptor
       ASSERT_EQ(len, uint8_t{9U});
       current_itf = cfg[offset + 2U];
@@ -86,6 +101,14 @@ TEST(UsbDescriptorsTest, ConfigDescriptorStructureAndEndpointsAreValid) {
           ADD_FAILURE() << "Unexpected AS alt setting: "
                         << static_cast<uint32_t>(current_alt);
         }
+      } else if (current_itf == kItfVendorWebUsb) {
+        EXPECT_EQ(current_alt, uint8_t{0U});
+        EXPECT_EQ(num_eps, uint8_t{2U});
+        EXPECT_EQ(cfg[offset + 5U], uint8_t{0xFFU}); // Vendor-specific
+        EXPECT_EQ(cfg[offset + 6U], uint8_t{0x00U});
+        EXPECT_EQ(cfg[offset + 7U], uint8_t{0x00U});
+        EXPECT_EQ(cfg[offset + 8U], uint8_t{4U}); // iInterface string index 4
+        seen_itf_vendor = true;
       } else {
         ADD_FAILURE() << "Unexpected interface number: "
                       << static_cast<uint32_t>(current_itf);
@@ -149,17 +172,36 @@ TEST(UsbDescriptorsTest, ConfigDescriptorStructureAndEndpointsAreValid) {
           ++alt2_sync_ep_count;
         }
       }
+    } else if (desc_type == 0x05U && current_itf == kItfVendorWebUsb) {
+      // Standard Bulk Endpoint Descriptor (7 B)
+      ASSERT_EQ(len, uint8_t{7U});
+      const uint8_t ep_addr = cfg[offset + 2U];
+      EXPECT_EQ(cfg[offset + 3U], uint8_t{0x02U}); // Bulk
+      EXPECT_EQ(ReadLe16(cfg, offset + 4U), kEpVendorMaxPacket);
+      EXPECT_EQ(cfg[offset + 6U], uint8_t{0U});
+      if (ep_addr == kEpOutVendor) {
+        seen_vendor_ep_out = true;
+      } else if (ep_addr == kEpInVendor) {
+        seen_vendor_ep_in = true;
+      } else {
+        ADD_FAILURE() << "Unexpected vendor EP addr: "
+                      << static_cast<uint32_t>(ep_addr);
+      }
     }
 
     offset += len;
   }
 
   EXPECT_EQ(offset, cfg.size());
-  EXPECT_EQ(cfg.size(), size_t{177U});
+  EXPECT_EQ(cfg.size(), size_t{208U});
+  EXPECT_TRUE(seen_iad_audio);
   EXPECT_TRUE(seen_itf_ac);
   EXPECT_TRUE(seen_itf_as_alt0);
   EXPECT_TRUE(seen_itf_as_alt1);
   EXPECT_TRUE(seen_itf_as_alt2);
+  EXPECT_TRUE(seen_itf_vendor);
+  EXPECT_TRUE(seen_vendor_ep_out);
+  EXPECT_TRUE(seen_vendor_ep_in);
   EXPECT_TRUE(alt1_saw_96k_48k_24bit);
   EXPECT_TRUE(alt2_saw_48k_16bit);
   EXPECT_TRUE(alt1_saw_out_ep);
@@ -207,8 +249,48 @@ TEST(UsbDescriptorsTest, StringDescriptorsAndSerialFormatting) {
     EXPECT_EQ(serial2[1U + i], kExpectedHex[i]);
   }
 
-  EXPECT_TRUE(GetStringDescriptor(4U).empty());
+  const std::span<const uint16_t> vendor_str = GetStringDescriptor(4U);
+  ASSERT_GT(vendor_str.size(), size_t{1U});
+  EXPECT_EQ(static_cast<uint32_t>(vendor_str[0] >> 8U), 0x03U);
+  EXPECT_EQ(static_cast<size_t>(vendor_str[0] & 0xFFU), vendor_str.size() * 2U);
+
+  EXPECT_TRUE(GetStringDescriptor(5U).empty());
   EXPECT_TRUE(GetStringDescriptor(255U).empty());
+}
+
+TEST(UsbDescriptorsTest, BosAndMsOs20DescriptorsAreValid) {
+  const std::span<const uint8_t> bos = GetBosDescriptor();
+  ASSERT_EQ(bos.size(), size_t{57U});
+  EXPECT_EQ(bos[0], uint8_t{5U});
+  EXPECT_EQ(bos[1], uint8_t{0x0FU}); // BOS descriptor
+  EXPECT_EQ(static_cast<size_t>(ReadLe16(bos, 2U)), bos.size());
+  EXPECT_EQ(bos[4], uint8_t{2U}); // 2 platform capabilities
+
+  // WebUSB Platform Cap (offset 5, 24 B)
+  EXPECT_EQ(bos[5], uint8_t{24U});
+  EXPECT_EQ(bos[6], uint8_t{0x10U}); // DEVICE_CAPABILITY
+  EXPECT_EQ(bos[7], uint8_t{0x05U}); // PLATFORM
+  EXPECT_EQ(bos[27], kVendorReqWebUsb);
+
+  // MS OS 2.0 Platform Cap (offset 29, 28 B)
+  EXPECT_EQ(bos[29], uint8_t{28U});
+  EXPECT_EQ(bos[30], uint8_t{0x10U}); // DEVICE_CAPABILITY
+  EXPECT_EQ(bos[31], uint8_t{0x05U}); // PLATFORM
+  EXPECT_EQ(ReadLe16(bos, 53U), uint16_t{0x00B2U});
+  EXPECT_EQ(bos[55], kVendorReqMsOs20);
+
+  const std::span<const uint8_t> msos = GetMsOs20Descriptor();
+  ASSERT_EQ(msos.size(), size_t{0xB2U});
+  EXPECT_EQ(ReadLe16(msos, 0U), uint16_t{0x000AU});
+  EXPECT_EQ(ReadLe16(msos, 8U), uint16_t{0x00B2U});
+  EXPECT_EQ(ReadLe16(msos, 18U), uint16_t{0x0008U}); // Function subset header
+  EXPECT_EQ(msos[22], kItfVendorWebUsb);             // Scoped to Interface 2
+  EXPECT_EQ(msos[30], uint8_t{'W'});
+  EXPECT_EQ(msos[31], uint8_t{'I'});
+  EXPECT_EQ(msos[32], uint8_t{'N'});
+  EXPECT_EQ(msos[33], uint8_t{'U'});
+  EXPECT_EQ(msos[34], uint8_t{'S'});
+  EXPECT_EQ(msos[35], uint8_t{'B'});
 }
 
 } // namespace

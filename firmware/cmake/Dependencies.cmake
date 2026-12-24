@@ -44,6 +44,7 @@ if(CMAKE_CROSSCOMPILING)
     "${TINYUSB_DIR}/src/device/usbd.c"
     "${TINYUSB_DIR}/src/common/tusb_fifo.c"
     "${TINYUSB_DIR}/src/class/audio/audio_device.c"
+    "${TINYUSB_DIR}/src/class/vendor/vendor_device.c"
     "${TINYUSB_DIR}/src/portable/synopsys/dwc2/dcd_dwc2.c"
     "${TINYUSB_DIR}/src/portable/synopsys/dwc2/dwc2_common.c"
   )

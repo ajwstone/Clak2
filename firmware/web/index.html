@@ -1,0 +1,2254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLAK2 — WebUSB DSP Studio</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --surface: #121722;
+    --surface-2: #181f2e;
+    --surface-3: #1f283b;
+    --border: #263147;
+    --border-hi: #364766;
+    --text: #e6ecf5;
+    --text-dim: #8c9ab3;
+    --text-muted: #5d6a82;
+    --accent: #38bdf8;
+    --accent-dim: rgba(56, 189, 248, 0.16);
+    --green: #34d399;
+    --green-dim: rgba(52, 211, 153, 0.14);
+    --amber: #fbbf24;
+    --amber-dim: rgba(251, 191, 36, 0.14);
+    --red: #f87171;
+    --red-dim: rgba(248, 113, 113, 0.14);
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 18px 20px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    color: #fff;
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .brand .sub {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .conn-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 12px;
+    font-family: var(--mono);
+    color: var(--text-dim);
+  }
+
+  .status-pill .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-muted);
+  }
+
+  .status-pill.connected {
+    border-color: rgba(52, 211, 153, 0.4);
+    background: var(--green-dim);
+    color: var(--green);
+  }
+  .status-pill.connected .dot {
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+  }
+
+  .status-pill.error {
+    border-color: rgba(248, 113, 113, 0.4);
+    background: var(--red-dim);
+    color: var(--red);
+  }
+  .status-pill.error .dot { background: var(--red); }
+
+  /* Telemetry bar */
+  .telemetry-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+  }
+
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+
+  .metric .label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+  }
+
+  .metric .value {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .metric .subval {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+
+  /* Buttons & inputs */
+  button, select, input[type="number"], input[type="text"] {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 10px;
+    outline: none;
+    transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+  }
+
+  button {
+    cursor: pointer;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 13px;
+  }
+
+  button:hover:not(:disabled) {
+    border-color: var(--border-hi);
+    background: var(--surface-3);
+  }
+
+  button:disabled, select:disabled, input:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  button.primary {
+    background: #0284c7;
+    border-color: #0ea5e9;
+    color: #fff;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #0369a1;
+  }
+
+  button.danger {
+    border-color: rgba(248, 113, 113, 0.4);
+    color: var(--red);
+  }
+  button.danger:hover:not(:disabled) {
+    background: var(--red-dim);
+  }
+
+  button.save-dac {
+    border-color: rgba(251, 191, 36, 0.4);
+    color: var(--amber);
+  }
+  button.save-dac:hover:not(:disabled) {
+    background: var(--amber-dim);
+  }
+
+  select:focus, input[type="number"]:focus, input[type="text"]:focus {
+    border-color: var(--accent);
+  }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+
+  .panel-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .panel-title {
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin: 0;
+  }
+
+  /* Bode Plot */
+  .bode-wrap {
+    position: relative;
+    width: 100%;
+    height: 290px;
+    background: #090c11;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  #bodeCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  .bode-readout {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  /* Global DSP bar */
+  .global-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ctrl-group label.lbl {
+    font-size: 12px;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .toggle input[type="checkbox"] {
+    accent-color: var(--accent);
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .preamp-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 10px;
+  }
+
+  .preamp-wrap input[type="range"] {
+    width: 130px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .preamp-wrap input[type="number"] {
+    width: 68px;
+    text-align: right;
+    font-family: var(--mono);
+    padding: 4px 6px;
+  }
+
+  .spacer { flex: 1; }
+
+  /* Two-column bottom split on wide viewports */
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: 1fr 330px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  @media (max-width: 1020px) {
+    .workspace-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* EQ Table */
+  .eq-table-wrap {
+    overflow-x: auto;
+  }
+
+  table.eq-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  table.eq-table th {
+    text-align: left;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 700;
+  }
+
+  table.eq-table td {
+    padding: 6px 6px;
+    border-bottom: 1px solid rgba(38, 49, 71, 0.5);
+    vertical-align: middle;
+  }
+
+  table.eq-table tr:last-child td { border-bottom: none; }
+
+  table.eq-table tr.bypassed td:not(:first-child):not(:nth-child(2)) {
+    opacity: 0.45;
+  }
+
+  .band-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 12px;
+  }
+
+  .band-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  table.eq-table input[type="number"] {
+    width: 82px;
+    font-family: var(--mono);
+    text-align: right;
+    padding: 5px 7px;
+  }
+
+  table.eq-table select {
+    min-width: 106px;
+    padding: 5px 7px;
+  }
+
+  .gain-cell {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .gain-cell input[type="range"] {
+    width: 90px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  /* Side column: AutoEQ & Profiles */
+  .side-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  textarea.autoeq-box {
+    width: 100%;
+    min-height: 120px;
+    resize: vertical;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.4;
+    background: #090c11;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    outline: none;
+  }
+
+  textarea.autoeq-box:focus {
+    border-color: var(--accent);
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .profile-save-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .profile-save-row input[type="text"] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .profile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 250px;
+    overflow-y: auto;
+  }
+
+  .profile-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+
+  .profile-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .profile-name {
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .profile-sub {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: var(--mono);
+  }
+
+  .profile-actions {
+    display: flex;
+    gap: 5px;
+  }
+
+  .profile-actions button {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  /* Toast banner */
+  .toast-wrap {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 999;
+    max-width: 390px;
+  }
+
+  .toast {
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-hi);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  }
+  .toast.info { border-color: var(--accent); }
+  .toast.warn { border-color: var(--amber); color: var(--amber); }
+  .toast.err  { border-color: var(--red); color: var(--red); }
+  .toast.ok   { border-color: var(--green); color: var(--green); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">C2</div>
+      <div>
+        <h1>CLAK2 WebUSB DSP Studio</h1>
+        <div class="sub">STM32H7B0 · 10-Band Cytomic ZDF SVF · BS2B / ITD Crossfeed</div>
+      </div>
+    </div>
+    <div class="conn-controls">
+      <div id="statusPill" class="status-pill">
+        <span class="dot"></span>
+        <span id="statusText">Disconnected</span>
+      </div>
+      <button id="btnConnect" class="primary">Connect DAC</button>
+      <button id="btnDisconnect" disabled>Disconnect</button>
+    </div>
+  </header>
+
+  <!-- Live Telemetry -->
+  <section class="telemetry-grid" aria-label="Device Telemetry">
+    <div class="metric">
+      <div class="label">Sample Rate</div>
+      <div class="value" id="telRate">—</div>
+      <div class="subval" id="telStream">Idle</div>
+    </div>
+    <div class="metric">
+      <div class="label">DAC Volume</div>
+      <div class="value" id="telVol">—</div>
+      <div class="subval" id="telVolReg">reg —</div>
+    </div>
+    <div class="metric">
+      <div class="label">DSP CPU Load</div>
+      <div class="value" id="telCpu">—</div>
+      <div class="subval" id="telCycles">dma — / 122,880</div>
+    </div>
+    <div class="metric">
+      <div class="label">ISR / USB Cycles</div>
+      <div class="value" id="telIsr">—</div>
+      <div class="subval" id="telUsb">usb —</div>
+    </div>
+    <div class="metric">
+      <div class="label">Stack &amp; Underruns</div>
+      <div class="value" id="telStack">—</div>
+      <div class="subval" id="telUnderruns">underruns —</div>
+    </div>
+    <div class="metric">
+      <div class="label">NVM Wear / FW</div>
+      <div class="value" id="telNvm">—</div>
+      <div class="subval" id="telFw">fw —</div>
+    </div>
+  </section>
+
+  <!-- Global DSP Bar -->
+  <section class="panel">
+    <div class="global-bar">
+      <div class="ctrl-group">
+        <label class="lbl" for="selCrossfeed">Crossfeed</label>
+        <select id="selCrossfeed">
+          <option value="0">0 · Bypass</option>
+          <option value="1">1 · BS2B Default (700 Hz, 4.5 dB)</option>
+          <option value="2">2 · C.Moy (700 Hz, 6.0 dB)</option>
+          <option value="3">3 · J.Meier (650 Hz, 9.5 dB)</option>
+          <option value="4">4 · Speaker ±30° ITD (260 µs)</option>
+        </select>
+      </div>
+
+      <label class="toggle">
+        <input type="checkbox" id="chkClipper">
+        <span>Soft Clipper</span>
+      </label>
+
+      <label class="toggle">
+        <input type="checkbox" id="chkEqEnable">
+        <span>EQ Enable</span>
+      </label>
+
+      <div class="preamp-wrap">
+        <label class="lbl" for="rngPreamp">Preamp</label>
+        <input type="range" id="rngPreamp" min="-24" max="6" step="0.1" value="0">
+        <input type="number" id="numPreamp" min="-24" max="6" step="0.1" value="0.0">
+        <span style="font-size:12px;color:var(--text-dim)">dB</span>
+      </div>
+
+      <div class="spacer"></div>
+
+      <button id="btnResetDsp" class="danger">Reset DSP</button>
+      <button id="btnSaveDac" class="save-dac">Save to DAC</button>
+    </div>
+  </section>
+
+  <!-- Frequency Response Bode Plot -->
+  <section class="panel">
+    <div class="panel-header">
+      <h2 class="panel-title">Analytical SVF Magnitude Response (20 Hz – 20 kHz)</h2>
+      <div class="bode-readout" id="bodeReadout">Hover plot for frequency &amp; magnitude · Drag dots to edit</div>
+    </div>
+    <div class="bode-wrap">
+      <canvas id="bodeCanvas"></canvas>
+    </div>
+  </section>
+
+  <!-- EQ Table + AutoEQ / Profile Library -->
+  <section class="workspace-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">10-Band Parametric EQ</h2>
+        <span style="font-size:12px;color:var(--text-dim)">Live debounced updates · Drag plot handles or edit cells</span>
+      </div>
+      <div class="eq-table-wrap">
+        <table class="eq-table">
+          <thead>
+            <tr>
+              <th>Band</th>
+              <th>Filter Type</th>
+              <th>Freq (Hz)</th>
+              <th>Q</th>
+              <th>Gain (dB)</th>
+            </tr>
+          </thead>
+          <tbody id="eqTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="side-stack">
+      <!-- AutoEQ Import / Export -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">AutoEQ .txt Import / Export</h2>
+        </div>
+        <textarea id="autoeqText" class="autoeq-box" spellcheck="false" placeholder="Preamp: -4.2 dB&#10;Filter 1: ON LSC Fc 105 Hz Gain 4.0 dB Q 0.71&#10;Filter 2: ON PK Fc 1000 Hz Gain -2.5 dB Q 1.40"></textarea>
+        <div class="btn-row">
+          <button id="btnImportAutoEq" class="primary">Import &amp; Push</button>
+          <button id="btnExportAutoEq">Export Current</button>
+          <button id="btnLoadFileAutoEq">Load File…</button>
+          <button id="btnDownloadAutoEq">Save .txt</button>
+          <input type="file" id="fileAutoEq" accept=".txt,text/plain" hidden>
+        </div>
+      </div>
+
+      <!-- Browser localStorage Profile Library -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Local Profile Library</h2>
+          <span style="font-size:11px;color:var(--text-dim)">localStorage · 0 Flash wear</span>
+        </div>
+        <div class="profile-save-row">
+          <input type="text" id="inpProfileName" placeholder="Profile name (e.g. HD600 Harman)">
+          <button id="btnSaveProfile" class="primary">Save</button>
+        </div>
+        <div id="profileList" class="profile-list"></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // Protocol Constants (mirrors firmware/inc/clak2/svc/webusb_protocol.hpp)
+  // ---------------------------------------------------------------------------
+  const USB_VID = 0xCAFE;
+  const USB_PID = 0x4010;
+  const USB_ITF_VENDOR = 2;
+  const USB_EP_OUT = 2;
+  const USB_EP_IN = 2;
+
+  const MAGIC_0 = 0x43; // 'C'
+  const MAGIC_1 = 0x32; // '2'
+  const PROTO_VER = 1;
+  const HEADER_BYTES = 8;
+  const CRC_BYTES = 4;
+  const MAX_PAYLOAD_BYTES = 192;
+  const NUM_BANDS = 10;
+
+  const OPCODE = Object.freeze({
+    GET_INFO: 0x01,
+    GET_DSP_CONFIG: 0x02,
+    SET_DSP_CONFIG: 0x03,
+    SET_EQ_BAND: 0x04,
+    SET_GLOBAL: 0x05,
+    RESET_DSP: 0x06,
+    NVM_SAVE: 0x10,
+  });
+
+  const STATUS = Object.freeze({
+    OK: 0x00,
+    BAD_LEN: 0x01,
+    BAD_ARG: 0x02,
+    UNKNOWN_OP: 0x03,
+    NOT_SUPPORTED: 0xFE,
+  });
+
+  const FILTER_TYPES = [
+    { id: 0, name: "Bypass",    autoEq: "OFF", hasGain: false, hasQ: false },
+    { id: 1, name: "Bell",      autoEq: "PK",  hasGain: true,  hasQ: true  },
+    { id: 2, name: "LowShelf",  autoEq: "LSC", hasGain: true,  hasQ: true  },
+    { id: 3, name: "HighShelf", autoEq: "HSC", hasGain: true,  hasQ: true  },
+    { id: 4, name: "LowPass",   autoEq: "LP",  hasGain: false, hasQ: true  },
+    { id: 5, name: "HighPass",  autoEq: "HP",  hasGain: false, hasQ: true  },
+  ];
+
+  const BAND_COLORS = [
+    "#38bdf8", "#34d399", "#f472b6", "#fbbf24", "#a78bfa",
+    "#fb7185", "#2dd4bf", "#f97316", "#60a5fa", "#c084fc",
+  ];
+
+  const STORAGE_KEY = "clak2_webusb_profiles_v1";
+
+  // ---------------------------------------------------------------------------
+  // IEEE 802.3 CRC-32 (poly 0xEDB88320)
+  // ---------------------------------------------------------------------------
+  const CRC32_TABLE = (() => {
+    const tbl = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let b = 0; b < 8; b++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      tbl[i] = c >>> 0;
+    }
+    return tbl;
+  })();
+
+  function computeCrc32(bytes, len = bytes.length) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < len; i++) {
+      crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    }
+    return (~crc) >>> 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Application State
+  // ---------------------------------------------------------------------------
+  function makeDefaultConfig() {
+    return {
+      crossfeed: 0,
+      softClipper: false,
+      eqEnabled: false,
+      preampDb: 0.0,
+      bands: Array.from({ length: NUM_BANDS }, () => ({
+        type: 0,
+        freqHz: 1000,
+        q: 0.71,
+        gainDb: 0.0,
+      })),
+    };
+  }
+
+  const state = {
+    device: null,
+    connected: false,
+    seq: 1,
+    usbQueue: Promise.resolve(),
+    pollTimer: null,
+    sampleRateHz: 48000,
+    config: makeDefaultConfig(),
+    hoverFreq: null,
+    hoverDb: null,
+    dragBand: -1,
+    bandTimers: new Array(NUM_BANDS).fill(null),
+    globalTimer: null,
+  };
+
+  // ---------------------------------------------------------------------------
+  // DOM References
+  // ---------------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    statusPill: $("statusPill"),
+    statusText: $("statusText"),
+    btnConnect: $("btnConnect"),
+    btnDisconnect: $("btnDisconnect"),
+    telRate: $("telRate"),
+    telStream: $("telStream"),
+    telVol: $("telVol"),
+    telVolReg: $("telVolReg"),
+    telCpu: $("telCpu"),
+    telCycles: $("telCycles"),
+    telIsr: $("telIsr"),
+    telUsb: $("telUsb"),
+    telStack: $("telStack"),
+    telUnderruns: $("telUnderruns"),
+    telNvm: $("telNvm"),
+    telFw: $("telFw"),
+    selCrossfeed: $("selCrossfeed"),
+    chkClipper: $("chkClipper"),
+    chkEqEnable: $("chkEqEnable"),
+    rngPreamp: $("rngPreamp"),
+    numPreamp: $("numPreamp"),
+    btnResetDsp: $("btnResetDsp"),
+    btnSaveDac: $("btnSaveDac"),
+    bodeCanvas: $("bodeCanvas"),
+    bodeReadout: $("bodeReadout"),
+    eqTableBody: $("eqTableBody"),
+    autoeqText: $("autoeqText"),
+    btnImportAutoEq: $("btnImportAutoEq"),
+    btnExportAutoEq: $("btnExportAutoEq"),
+    btnLoadFileAutoEq: $("btnLoadFileAutoEq"),
+    btnDownloadAutoEq: $("btnDownloadAutoEq"),
+    fileAutoEq: $("fileAutoEq"),
+    inpProfileName: $("inpProfileName"),
+    btnSaveProfile: $("btnSaveProfile"),
+    profileList: $("profileList"),
+    toastWrap: $("toastWrap"),
+  };
+
+  // ---------------------------------------------------------------------------
+  // Toast Notifications
+  // ---------------------------------------------------------------------------
+  function showToast(msg, kind = "info", durationMs = 3600) {
+    const node = document.createElement("div");
+    node.className = `toast ${kind}`;
+    node.textContent = msg;
+    el.toastWrap.appendChild(node);
+    setTimeout(() => {
+      node.remove();
+    }, durationMs);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Clamping & Binary Codecs
+  // ---------------------------------------------------------------------------
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  function sanitizeBand(b) {
+    return {
+      type: clamp(Math.round(Number(b.type) || 0), 0, 5),
+      freqHz: clamp(Math.round(Number(b.freqHz) || 1000), 10, 22000),
+      q: clamp(Math.round((Number(b.q) || 0.71) * 100) / 100, 0.10, 20.0),
+      gainDb: clamp(Math.round((Number(b.gainDb) || 0) * 10) / 10, -24.0, 24.0),
+    };
+  }
+
+  function sanitizeConfig(cfg) {
+    return {
+      crossfeed: clamp(Math.round(Number(cfg.crossfeed) || 0), 0, 4),
+      softClipper: Boolean(cfg.softClipper),
+      eqEnabled: Boolean(cfg.eqEnabled),
+      preampDb: clamp(Math.round((Number(cfg.preampDb) || 0) * 10) / 10, -24.0, 6.0),
+      bands: Array.from({ length: NUM_BANDS }, (_, i) =>
+        sanitizeBand((cfg.bands && cfg.bands[i]) || {})
+      ),
+    };
+  }
+
+  function encodeEqBandCanonical(band, view, off) {
+    const b = sanitizeBand(band);
+    view.setUint8(off + 0, b.type);
+    view.setUint8(off + 1, 0);
+    view.setUint16(off + 2, Math.round(b.freqHz), true);
+    view.setUint16(off + 4, Math.round(b.q * 100), true);
+    view.setInt16(off + 6, Math.round(b.gainDb * 10), true);
+  }
+
+  function decodeEqBandCanonical(view, off) {
+    return sanitizeBand({
+      type: view.getUint8(off + 0),
+      freqHz: view.getUint16(off + 2, true),
+      q: view.getUint16(off + 4, true) / 100,
+      gainDb: view.getInt16(off + 6, true) / 10,
+    });
+  }
+
+  function encodeDspConfig(cfg) {
+    const c = sanitizeConfig(cfg);
+    const buf = new Uint8Array(88);
+    const view = new DataView(buf.buffer);
+    view.setUint8(0, c.crossfeed);
+    view.setUint8(1, c.softClipper ? 1 : 0);
+    view.setUint8(2, c.eqEnabled ? 1 : 0);
+    view.setUint8(3, NUM_BANDS);
+    view.setInt16(4, Math.round(c.preampDb * 10), true);
+    view.setUint16(6, 0, true);
+    for (let i = 0; i < NUM_BANDS; i++) {
+      encodeEqBandCanonical(c.bands[i], view, 8 + i * 8);
+    }
+    return buf;
+  }
+
+  function decodeDspConfig(payload, off = 0) {
+    const view = new DataView(payload.buffer, payload.byteOffset + off, 88);
+    const bands = [];
+    for (let i = 0; i < NUM_BANDS; i++) {
+      bands.push(decodeEqBandCanonical(view, 8 + i * 8));
+    }
+    return sanitizeConfig({
+      crossfeed: view.getUint8(0),
+      softClipper: view.getUint8(1) !== 0,
+      eqEnabled: view.getUint8(2) !== 0,
+      preampDb: view.getInt16(4, true) / 10,
+      bands,
+    });
+  }
+
+  function encodeGlobals(cfg) {
+    const c = sanitizeConfig(cfg);
+    const buf = new Uint8Array(6);
+    const view = new DataView(buf.buffer);
+    view.setUint8(0, c.crossfeed);
+    view.setUint8(1, c.softClipper ? 1 : 0);
+    view.setUint8(2, c.eqEnabled ? 1 : 0);
+    view.setUint8(3, 0);
+    view.setInt16(4, Math.round(c.preampDb * 10), true);
+    return buf;
+  }
+
+  // SET_EQ_BAND wire layout: [0]=band_idx, [1]=type, [2..3]=freq, [4..5]=q*100, [6..7]=gain*10
+  function encodeSetEqBand(bandIdx, band) {
+    const b = sanitizeBand(band);
+    const buf = new Uint8Array(8);
+    const view = new DataView(buf.buffer);
+    view.setUint8(0, bandIdx);
+    view.setUint8(1, b.type);
+    view.setUint16(2, Math.round(b.freqHz), true);
+    view.setUint16(4, Math.round(b.q * 100), true);
+    view.setInt16(6, Math.round(b.gainDb * 10), true);
+    return buf;
+  }
+
+  function decodeInfo(payload) {
+    const view = new DataView(payload.buffer, payload.byteOffset, 44);
+    return {
+      protoVer: view.getUint8(0),
+      maxBands: view.getUint8(1),
+      flags: view.getUint16(2, true),
+      fwMajor: view.getUint8(4),
+      fwMinor: view.getUint8(5),
+      fwPatch: view.getUint8(6),
+      sampleRateHz: view.getUint32(8, true),
+      streaming: view.getUint8(12) !== 0,
+      volReg: view.getUint8(13),
+      powerState: view.getUint8(14),
+      dmaCycles: view.getUint32(16, true),
+      isrCycles: view.getUint32(20, true),
+      usbCycles: view.getUint32(24, true),
+      stackUsedBytes: view.getUint32(28, true),
+      underruns: view.getUint32(32, true),
+      nvmWrites: view.getUint32(36, true),
+      nvmErases: view.getUint32(40, true),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Framed WebUSB Transport (Serialized Promise Queue)
+  // ---------------------------------------------------------------------------
+  function buildFrame(opcode, seq, payload = new Uint8Array(0)) {
+    const total = HEADER_BYTES + payload.length + CRC_BYTES;
+    const frame = new Uint8Array(total);
+    const view = new DataView(frame.buffer);
+    frame[0] = MAGIC_0;
+    frame[1] = MAGIC_1;
+    frame[2] = PROTO_VER;
+    frame[3] = opcode;
+    view.setUint16(4, seq & 0xFFFF, true);
+    view.setUint16(6, payload.length, true);
+    frame.set(payload, HEADER_BYTES);
+    const crc = computeCrc32(frame, HEADER_BYTES + payload.length);
+    view.setUint32(HEADER_BYTES + payload.length, crc, true);
+    return frame;
+  }
+
+  function tryExtractFrame(rxBuf) {
+    let start = 0;
+    while (start + 1 < rxBuf.length) {
+      if (rxBuf[start] === MAGIC_0 && rxBuf[start + 1] === MAGIC_1) {
+        if (rxBuf.length - start < HEADER_BYTES) {
+          return { frame: null, remaining: rxBuf.slice(start) };
+        }
+        const view = new DataView(rxBuf.buffer, rxBuf.byteOffset + start, rxBuf.length - start);
+        const ver = rxBuf[start + 2];
+        const opcode = rxBuf[start + 3];
+        const seq = view.getUint16(4, true);
+        const len = view.getUint16(6, true);
+        if (ver !== PROTO_VER || len > MAX_PAYLOAD_BYTES) {
+          start += 1;
+          continue;
+        }
+        const total = HEADER_BYTES + len + CRC_BYTES;
+        if (rxBuf.length - start < total) {
+          return { frame: null, remaining: rxBuf.slice(start) };
+        }
+        const expectedCrc = computeCrc32(rxBuf.subarray(start, start + HEADER_BYTES + len));
+        const actualCrc = view.getUint32(HEADER_BYTES + len, true);
+        if (expectedCrc !== actualCrc) {
+          start += 1;
+          continue;
+        }
+        const payload = rxBuf.slice(start + HEADER_BYTES, start + HEADER_BYTES + len);
+        return {
+          frame: { opcode, seq, payload },
+          remaining: rxBuf.slice(start + total),
+        };
+      }
+      start += 1;
+    }
+    const keepLast = (rxBuf.length > 0 && rxBuf[rxBuf.length - 1] === MAGIC_0)
+      ? rxBuf.slice(rxBuf.length - 1)
+      : new Uint8Array(0);
+    return { frame: null, remaining: keepLast };
+  }
+
+  function enqueueUsb(fn) {
+    const run = state.usbQueue.then(fn, fn);
+    state.usbQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function sendCommand(opcode, payload = new Uint8Array(0)) {
+    return enqueueUsb(async () => {
+      if (!state.device || !state.connected) {
+        throw new Error("Device not connected");
+      }
+      const seq = state.seq;
+      state.seq = (state.seq + 1) & 0xFFFF;
+      if (state.seq === 0) state.seq = 1;
+
+      const txFrame = buildFrame(opcode, seq, payload);
+      const outRes = await state.device.transferOut(USB_EP_OUT, txFrame);
+      if (outRes.status !== "ok") {
+        throw new Error(`USB OUT status: ${outRes.status}`);
+      }
+
+      let rxBuf = new Uint8Array(0);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const inRes = await state.device.transferIn(USB_EP_IN, 256);
+        if (inRes.status !== "ok") {
+          throw new Error(`USB IN status: ${inRes.status}`);
+        }
+        if (inRes.data && inRes.data.byteLength > 0) {
+          const chunk = new Uint8Array(inRes.data.buffer, inRes.data.byteOffset, inRes.data.byteLength);
+          const merged = new Uint8Array(rxBuf.length + chunk.length);
+          merged.set(rxBuf, 0);
+          merged.set(chunk, rxBuf.length);
+          rxBuf = merged;
+
+          while (rxBuf.length > 0) {
+            const { frame, remaining } = tryExtractFrame(rxBuf);
+            rxBuf = remaining;
+            if (!frame) break;
+            if (frame.opcode === opcode && frame.seq === seq) {
+              return frame.payload;
+            }
+          }
+        }
+      }
+      throw new Error(`Timeout waiting for reply to opcode 0x${opcode.toString(16)}`);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Device Connect / Disconnect / Polling
+  // ---------------------------------------------------------------------------
+  function setConnectedUi(connected, label = null) {
+    state.connected = connected;
+    el.btnConnect.disabled = connected;
+    el.btnDisconnect.disabled = !connected;
+    el.statusPill.classList.remove("connected", "error");
+    if (connected) {
+      el.statusPill.classList.add("connected");
+      el.statusText.textContent = label || "Connected · CLAK2";
+    } else {
+      el.statusText.textContent = label || "Disconnected";
+      resetTelemetryUi();
+    }
+  }
+
+  function resetTelemetryUi() {
+    el.telRate.textContent = "—";
+    el.telStream.textContent = "Idle";
+    el.telVol.textContent = "—";
+    el.telVolReg.textContent = "reg —";
+    el.telCpu.textContent = "—";
+    el.telCycles.textContent = "dma — / 122,880";
+    el.telIsr.textContent = "—";
+    el.telUsb.textContent = "usb —";
+    el.telStack.textContent = "—";
+    el.telUnderruns.textContent = "underruns —";
+    el.telNvm.textContent = "—";
+    el.telFw.textContent = "fw —";
+  }
+
+  function updateTelemetryUi(info) {
+    if (info.sampleRateHz > 0) {
+      state.sampleRateHz = info.sampleRateHz;
+      el.telRate.textContent = `${(info.sampleRateHz / 1000).toFixed(info.sampleRateHz % 1000 === 0 ? 0 : 1)} kHz`;
+    } else {
+      el.telRate.textContent = "—";
+    }
+    el.telStream.textContent = info.streaming ? "Streaming Active" : "Idle / Stopped";
+
+    if (info.volReg === 0xFF) {
+      el.telVol.textContent = "Muted";
+    } else {
+      const volDb = 24.0 - 0.5 * info.volReg;
+      el.telVol.textContent = `${volDb >= 0 ? "+" : ""}${volDb.toFixed(1)} dB`;
+    }
+    el.telVolReg.textContent = `reg 0x${info.volReg.toString(16).toUpperCase().padStart(2, "0")}`;
+
+    const cpuPct = (info.dmaCycles / 122880) * 100;
+    el.telCpu.textContent = `${cpuPct.toFixed(1)}%`;
+    el.telCycles.textContent = `dma ${info.dmaCycles.toLocaleString()} / 122,880`;
+
+    el.telIsr.textContent = `${info.isrCycles.toLocaleString()} cyc`;
+    el.telUsb.textContent = `usb ${info.usbCycles.toLocaleString()} cyc`;
+
+    el.telStack.textContent = `${info.stackUsedBytes} B`;
+    el.telUnderruns.textContent = `underruns ${info.underruns}`;
+
+    el.telNvm.textContent = `${info.nvmWrites}W / ${info.nvmErases}E`;
+    el.telFw.textContent = `fw ${info.fwMajor}.${info.fwMinor}.${info.fwPatch}`;
+  }
+
+  function startPolling() {
+    stopPolling();
+    state.pollTimer = setInterval(async () => {
+      if (!state.connected) return;
+      try {
+        const rsp = await sendCommand(OPCODE.GET_INFO);
+        if (rsp.length === 44) {
+          const info = decodeInfo(rsp);
+          const rateChanged = info.sampleRateHz > 0 && info.sampleRateHz !== state.sampleRateHz;
+          updateTelemetryUi(info);
+          if (rateChanged) drawBode();
+        }
+      } catch (err) {
+        console.warn("GET_INFO poll failed:", err);
+      }
+    }, 1000);
+  }
+
+  function stopPolling() {
+    if (state.pollTimer !== null) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  async function connectDevice() {
+    if (!("usb" in navigator)) {
+      showToast("WebUSB is not supported in this browser. Use Chromium/Chrome/Edge.", "err", 5000);
+      return;
+    }
+    try {
+      const device = await navigator.usb.requestDevice({
+        filters: [{ vendorId: USB_VID, productId: USB_PID }],
+      });
+      await device.open();
+      if (device.configuration === null) {
+        await device.selectConfiguration(1);
+      }
+      await device.claimInterface(USB_ITF_VENDOR);
+
+      state.device = device;
+      setConnectedUi(true, `Connected · ${device.productName || "CLAK2"}`);
+
+      // Initial handshake: GET_INFO + GET_DSP_CONFIG
+      const infoRsp = await sendCommand(OPCODE.GET_INFO);
+      if (infoRsp.length === 44) {
+        updateTelemetryUi(decodeInfo(infoRsp));
+      }
+
+      const cfgRsp = await sendCommand(OPCODE.GET_DSP_CONFIG);
+      if (cfgRsp.length === 88) {
+        state.config = decodeDspConfig(cfgRsp);
+        syncUiFromConfig();
+      }
+
+      startPolling();
+      showToast("CLAK2 connected and synced.", "ok");
+    } catch (err) {
+      if (err && err.name === "NotFoundError") return; // user cancelled picker
+      console.error(err);
+      showToast(`Connect failed: ${err.message || err}`, "err", 5000);
+      await disconnectDevice(true);
+    }
+  }
+
+  async function disconnectDevice(silent = false) {
+    stopPolling();
+    const dev = state.device;
+    state.device = null;
+    setConnectedUi(false);
+    if (dev) {
+      try {
+        if (dev.opened) {
+          try { await dev.releaseInterface(USB_ITF_VENDOR); } catch (_) {}
+          await dev.close();
+        }
+      } catch (_) {}
+    }
+    if (!silent) showToast("Disconnected from CLAK2.", "info");
+  }
+
+  if ("usb" in navigator) {
+    navigator.usb.addEventListener("disconnect", (ev) => {
+      if (state.device && ev.device === state.device) {
+        disconnectDevice(true);
+        showToast("CLAK2 USB device disconnected.", "warn");
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // DSP Mutations (Live Debounced Hardware Sync)
+  // ---------------------------------------------------------------------------
+  async function pushGlobalsToDevice() {
+    if (!state.connected) return;
+    try {
+      const payload = encodeGlobals(state.config);
+      const rsp = await sendCommand(OPCODE.SET_GLOBAL, payload);
+      if (rsp.length !== 7 || rsp[0] !== STATUS.OK) {
+        showToast(`SET_GLOBAL rejected (status 0x${(rsp[0] ?? 0xFF).toString(16)})`, "err");
+      }
+    } catch (err) {
+      showToast(`SET_GLOBAL error: ${err.message}`, "err");
+    }
+  }
+
+  function schedulePushGlobals(immediate = false) {
+    if (state.globalTimer) clearTimeout(state.globalTimer);
+    if (immediate) {
+      pushGlobalsToDevice();
+      return;
+    }
+    state.globalTimer = setTimeout(pushGlobalsToDevice, 60);
+  }
+
+  async function pushBandToDevice(bandIdx) {
+    if (!state.connected) return;
+    try {
+      const payload = encodeSetEqBand(bandIdx, state.config.bands[bandIdx]);
+      const rsp = await sendCommand(OPCODE.SET_EQ_BAND, payload);
+      if (rsp.length !== 9 || rsp[0] !== STATUS.OK) {
+        showToast(`SET_EQ_BAND #${bandIdx + 1} rejected (status 0x${(rsp[0] ?? 0xFF).toString(16)})`, "err");
+      }
+    } catch (err) {
+      showToast(`SET_EQ_BAND error: ${err.message}`, "err");
+    }
+  }
+
+  function schedulePushBand(bandIdx, immediate = false) {
+    if (state.bandTimers[bandIdx]) clearTimeout(state.bandTimers[bandIdx]);
+    if (immediate) {
+      pushBandToDevice(bandIdx);
+      return;
+    }
+    state.bandTimers[bandIdx] = setTimeout(() => pushBandToDevice(bandIdx), 60);
+  }
+
+  async function pushFullConfigToDevice() {
+    if (!state.connected) return false;
+    try {
+      const payload = encodeDspConfig(state.config);
+      const rsp = await sendCommand(OPCODE.SET_DSP_CONFIG, payload);
+      if (rsp.length === 89 && rsp[0] === STATUS.OK) {
+        state.config = decodeDspConfig(rsp, 1);
+        syncUiFromConfig();
+        return true;
+      }
+      showToast(`SET_DSP_CONFIG failed (status 0x${(rsp[0] ?? 0xFF).toString(16)})`, "err");
+      return false;
+    } catch (err) {
+      showToast(`SET_DSP_CONFIG error: ${err.message}`, "err");
+      return false;
+    }
+  }
+
+  async function resetDspOnDevice() {
+    if (!state.connected) {
+      state.config = makeDefaultConfig();
+      syncUiFromConfig();
+      showToast("Reset local DSP configuration to flat.", "info");
+      return;
+    }
+    try {
+      const rsp = await sendCommand(OPCODE.RESET_DSP);
+      if (rsp.length === 89 && rsp[0] === STATUS.OK) {
+        state.config = decodeDspConfig(rsp, 1);
+        syncUiFromConfig();
+        showToast("DAC DSP reset to flat bypass.", "ok");
+      } else {
+        showToast(`RESET_DSP failed (status 0x${(rsp[0] ?? 0xFF).toString(16)})`, "err");
+      }
+    } catch (err) {
+      showToast(`RESET_DSP error: ${err.message}`, "err");
+    }
+  }
+
+  async function saveNvmOnDevice() {
+    if (!state.connected) {
+      showToast("Connect CLAK2 first to save to DAC Flash.", "warn");
+      return;
+    }
+    try {
+      const rsp = await sendCommand(OPCODE.NVM_SAVE);
+      const status = rsp[0];
+      if (status === STATUS.NOT_SUPPORTED) {
+        showToast("Persistent NVM save arrives in Wave 4", "warn", 4500);
+        return;
+      }
+      if (status === STATUS.OK && rsp.length === 9) {
+        const view = new DataView(rsp.buffer, rsp.byteOffset, 9);
+        const writes = view.getUint32(1, true);
+        const erases = view.getUint32(5, true);
+        el.telNvm.textContent = `${writes}W / ${erases}E`;
+        showToast(`Saved DSP config to DAC NVM (${writes}W / ${erases}E).`, "ok");
+        return;
+      }
+      showToast(`NVM_SAVE returned status 0x${status.toString(16)}`, "err");
+    } catch (err) {
+      showToast(`NVM_SAVE error: ${err.message}`, "err");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Exact Analytical Cytomic / ZDF SVF Cascade Magnitude (matches svf_eq.hpp)
+  // ---------------------------------------------------------------------------
+  function computeSvfBandCoeffs(band, fs) {
+    if (band.type === 0 || !Number.isFinite(fs) || fs <= 0) {
+      return { active: false };
+    }
+    const maxFreq = Math.max(10, 0.45 * fs);
+    const freq = clamp(band.freqHz, 10, maxFreq);
+    const q = clamp(band.q, 0.1, 20.0);
+    const gainDb = clamp(band.gainDb, -24.0, 24.0);
+
+    const isGainType = (band.type === 1 || band.type === 2 || band.type === 3);
+    if (isGainType && Math.abs(gainDb) < 1e-3) {
+      return { active: false };
+    }
+
+    const g0 = Math.tan(Math.PI * freq / fs);
+    const a = Math.pow(10, gainDb * 0.025);
+    let g = g0;
+    let k = 1.0 / q;
+    let m0 = 1.0, m1 = 0.0, m2 = 0.0;
+
+    switch (band.type) {
+      case 4: // LowPass
+        m0 = 0.0; m1 = 0.0; m2 = 1.0;
+        break;
+      case 5: // HighPass
+        m0 = 1.0; m1 = -k; m2 = -1.0;
+        break;
+      case 1: // Bell
+        k = 1.0 / (q * a);
+        m0 = 1.0;
+        m1 = k * (a * a - 1.0);
+        m2 = 0.0;
+        break;
+      case 2: { // LowShelf
+        const sqrtA = Math.sqrt(a);
+        g = g0 / sqrtA;
+        m0 = 1.0;
+        m1 = k * (a - 1.0);
+        m2 = a * a - 1.0;
+        break;
+      }
+      case 3: { // HighShelf
+        const sqrtA = Math.sqrt(a);
+        g = g0 * sqrtA;
+        m0 = a * a;
+        m1 = k * (1.0 - a) * a;
+        m2 = 1.0 - a * a;
+        break;
+      }
+      default:
+        return { active: false };
+    }
+
+    const a1 = 1.0 / (1.0 + g * (g + k));
+    const a2 = g * a1;
+    const a3 = g * a2;
+    return { active: true, a1, a2, a3, m0, m1, m2 };
+  }
+
+  // Exact z-domain evaluation of ProcessBlockFinite's trapezoidal recurrence:
+  //   z*ic1 = (2*a1 - 1)*ic1 - 2*a2*ic2 + 2*a2*x
+  //   z*ic2 = 2*a2*ic1 + (1 - 2*a3)*ic2 + 2*a3*x
+  //   y = m0*x + m1*(a1*ic1 - a2*ic2 + a2*x) + m2*(a2*ic1 + (1-a3)*ic2 + a3*x)
+  function evalBandMagSq(c, cosW, sinW) {
+    if (!c.active) return 1.0;
+    const m11r = cosW - (2 * c.a1 - 1);
+    const m11i = sinW;
+    const m12r = 2 * c.a2;
+    const m21r = -2 * c.a2;
+    const m22r = cosW - (1 - 2 * c.a3);
+    const m22i = sinW;
+
+    // det = M11 * M22 - M12 * M21 (M12, M21 are real)
+    const detR = (m11r * m22r - m11i * m22i) - (m12r * m21r);
+    const detI = (m11r * m22i + m11i * m22r);
+    const detMagSq = detR * detR + detI * detI;
+    if (detMagSq < 1e-24) return 1.0;
+
+    const b1 = 2 * c.a2;
+    const b2 = 2 * c.a3;
+
+    // num1 = M22 * b1 - M12 * b2
+    const num1R = m22r * b1 - m12r * b2;
+    const num1I = m22i * b1;
+
+    // num2 = -M21 * b1 + M11 * b2
+    const num2R = -m21r * b1 + m11r * b2;
+    const num2I = m11i * b2;
+
+    const ic1R = (num1R * detR + num1I * detI) / detMagSq;
+    const ic1I = (num1I * detR - num1R * detI) / detMagSq;
+    const ic2R = (num2R * detR + num2I * detI) / detMagSq;
+    const ic2I = (num2I * detR - num2R * detI) / detMagSq;
+
+    const v1R = c.a1 * ic1R - c.a2 * ic2R + c.a2;
+    const v1I = c.a1 * ic1I - c.a2 * ic2I;
+    const v2R = c.a2 * ic1R + (1 - c.a3) * ic2R + c.a3;
+    const v2I = c.a2 * ic1I + (1 - c.a3) * ic2I;
+
+    const hR = c.m0 + c.m1 * v1R + c.m2 * v2R;
+    const hI = c.m1 * v1I + c.m2 * v2I;
+    return Math.max(1e-12, hR * hR + hI * hI);
+  }
+
+  function evalBandDbAtFreq(c, freqHz, fs) {
+    if (!c.active) return 0.0;
+    const omega = (2 * Math.PI * freqHz) / fs;
+    return 10 * Math.log10(evalBandMagSq(c, Math.cos(omega), Math.sin(omega)));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Interactive HTML5 Canvas Bode Plot
+  // ---------------------------------------------------------------------------
+  const PLOT = {
+    padL: 48,
+    padR: 18,
+    padT: 16,
+    padB: 28,
+    minFreq: 20,
+    maxFreq: 20000,
+    minDb: -24,
+    maxDb: 12,
+  };
+
+  function freqToX(freq, plotW) {
+    const t = Math.log10(clamp(freq, PLOT.minFreq, PLOT.maxFreq) / PLOT.minFreq) /
+              Math.log10(PLOT.maxFreq / PLOT.minFreq);
+    return PLOT.padL + t * plotW;
+  }
+
+  function xToFreq(x, plotW) {
+    const t = clamp((x - PLOT.padL) / plotW, 0, 1);
+    return PLOT.minFreq * Math.pow(PLOT.maxFreq / PLOT.minFreq, t);
+  }
+
+  function dbToY(db, plotH) {
+    const t = (PLOT.maxDb - clamp(db, PLOT.minDb, PLOT.maxDb)) / (PLOT.maxDb - PLOT.minDb);
+    return PLOT.padT + t * plotH;
+  }
+
+  function yToDb(y, plotH) {
+    const t = clamp((y - PLOT.padT) / plotH, 0, 1);
+    return PLOT.maxDb - t * (PLOT.maxDb - PLOT.minDb);
+  }
+
+  function drawBode() {
+    const canvas = el.bodeCanvas;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const W = rect.width;
+    const H = rect.height;
+    const plotW = W - PLOT.padL - PLOT.padR;
+    const plotH = H - PLOT.padT - PLOT.padB;
+
+    // Clear background
+    ctx.fillStyle = "#090c11";
+    ctx.fillRect(0, 0, W, H);
+
+    // Horizontal dB gridlines (-24 to +12 dB, step 6 dB)
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let db = PLOT.minDb; db <= PLOT.maxDb; db += 6) {
+      const y = Math.round(dbToY(db, plotH)) + 0.5;
+      ctx.strokeStyle = (db === 0) ? "#3b4c6b" : "#182030";
+      ctx.lineWidth = (db === 0) ? 1.2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(PLOT.padL, y);
+      ctx.lineTo(PLOT.padL + plotW, y);
+      ctx.stroke();
+
+      ctx.fillStyle = (db === 0) ? "#9fb0cc" : "#5e6d88";
+      ctx.fillText(`${db > 0 ? "+" : ""}${db}`, PLOT.padL - 7, y);
+    }
+
+    // Vertical log frequency gridlines
+    const freqTicks = [20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000];
+    const majorLabels = new Set([20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const f of freqTicks) {
+      const x = Math.round(freqToX(f, plotW)) + 0.5;
+      ctx.strokeStyle = majorLabels.has(f) ? "#1e273a" : "#131926";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, PLOT.padT);
+      ctx.lineTo(x, PLOT.padT + plotH);
+      ctx.stroke();
+
+      if (majorLabels.has(f)) {
+        ctx.fillStyle = "#5e6d88";
+        ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x, PLOT.padT + plotH + 7);
+      }
+    }
+
+    // Clip to plot area for curves
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PLOT.padL, PLOT.padT, plotW, plotH);
+    ctx.clip();
+
+    const fs = state.sampleRateHz || 48000;
+    const cfg = state.config;
+    const bandCoeffs = cfg.bands.map((b) => computeSvfBandCoeffs(b, fs));
+    const preampDb = cfg.eqEnabled ? cfg.preampDb : 0;
+
+    // Preamp dashed line
+    if (cfg.eqEnabled && Math.abs(preampDb) >= 0.05) {
+      const py = dbToY(preampDb, plotH);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(PLOT.padL, py);
+      ctx.lineTo(PLOT.padL + plotW, py);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Sample points across canvas width
+    const steps = Math.max(220, Math.floor(plotW));
+    const freqs = new Float64Array(steps + 1);
+    const totalDb = new Float64Array(steps + 1);
+    for (let i = 0; i <= steps; i++) {
+      const f = PLOT.minFreq * Math.pow(PLOT.maxFreq / PLOT.minFreq, i / steps);
+      freqs[i] = f;
+      totalDb[i] = preampDb;
+    }
+
+    // Individual band curves (subtle)
+    for (let b = 0; b < NUM_BANDS; b++) {
+      const c = bandCoeffs[b];
+      if (!c.active) continue;
+      ctx.strokeStyle = BAND_COLORS[b] + "44";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const bDb = evalBandDbAtFreq(c, freqs[i], fs);
+        if (cfg.eqEnabled) totalDb[i] += bDb;
+        const x = PLOT.padL + (i / steps) * plotW;
+        const y = dbToY(bDb, plotH);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Combined cascade curve + fill
+    ctx.beginPath();
+    const zeroY = dbToY(0, plotH);
+    for (let i = 0; i <= steps; i++) {
+      const x = PLOT.padL + (i / steps) * plotW;
+      const y = dbToY(totalDb[i], plotH);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = cfg.eqEnabled ? "#38bdf8" : "#64748b";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Subtle area fill to 0 dB line
+    ctx.lineTo(PLOT.padL + plotW, zeroY);
+    ctx.lineTo(PLOT.padL, zeroY);
+    ctx.closePath();
+    ctx.fillStyle = cfg.eqEnabled ? "rgba(56, 189, 248, 0.10)" : "rgba(100, 116, 139, 0.08)";
+    ctx.fill();
+
+    // Hover crosshair
+    if (state.hoverFreq !== null) {
+      const hx = freqToX(state.hoverFreq, plotW);
+      let hDb = preampDb;
+      if (cfg.eqEnabled) {
+        for (let b = 0; b < NUM_BANDS; b++) {
+          hDb += evalBandDbAtFreq(bandCoeffs[b], state.hoverFreq, fs);
+        }
+      }
+      const hy = dbToY(hDb, plotH);
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, PLOT.padT);
+      ctx.lineTo(hx, PLOT.padT + plotH);
+      ctx.stroke();
+
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Band control handles (outside clip slightly? keep inside plot area)
+    for (let b = 0; b < NUM_BANDS; b++) {
+      const band = cfg.bands[b];
+      if (band.type === 0) continue;
+      const hx = freqToX(band.freqHz, plotW);
+      const handleDb = (band.type === 4 || band.type === 5) ? 0 : band.gainDb;
+      const hy = dbToY(handleDb, plotH);
+      const isActive = (state.dragBand === b);
+
+      ctx.fillStyle = BAND_COLORS[b];
+      ctx.beginPath();
+      ctx.arc(hx, hy, isActive ? 7.5 : 5.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#090c11";
+      ctx.stroke();
+
+      ctx.fillStyle = "#e6ecf5";
+      ctx.font = "bold 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`${b + 1}`, hx, hy - 8);
+    }
+
+    // Plot border
+    ctx.strokeStyle = "#263147";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(PLOT.padL + 0.5, PLOT.padT + 0.5, plotW - 1, plotH - 1);
+  }
+
+  function setupBodeInteraction() {
+    const canvas = el.bodeCanvas;
+
+    const getCanvasPos = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ev.clientX - rect.left,
+        y: ev.clientY - rect.top,
+        plotW: rect.width - PLOT.padL - PLOT.padR,
+        plotH: rect.height - PLOT.padT - PLOT.padB,
+      };
+    };
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      const { x, y, plotW, plotH } = getCanvasPos(ev);
+      let bestIdx = -1;
+      let bestDist = 18;
+      for (let b = 0; b < NUM_BANDS; b++) {
+        const band = state.config.bands[b];
+        if (band.type === 0) continue;
+        const bx = freqToX(band.freqHz, plotW);
+        const by = dbToY((band.type === 4 || band.type === 5) ? 0 : band.gainDb, plotH);
+        const d = Math.hypot(x - bx, y - by);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = b;
+        }
+      }
+      if (bestIdx !== -1) {
+        state.dragBand = bestIdx;
+        canvas.setPointerCapture(ev.pointerId);
+        drawBode();
+      }
+    });
+
+    canvas.addEventListener("pointermove", (ev) => {
+      const { x, y, plotW, plotH } = getCanvasPos(ev);
+      const freq = Math.round(xToFreq(x, plotW));
+      const db = yToDb(y, plotH);
+
+      if (state.dragBand !== -1) {
+        const b = state.dragBand;
+        const band = state.config.bands[b];
+        band.freqHz = clamp(freq, 10, 22000);
+        if (band.type !== 4 && band.type !== 5) {
+          band.gainDb = clamp(Math.round(db * 10) / 10, -24.0, 24.0);
+        }
+        syncBandRowFromState(b);
+        schedulePushBand(b);
+      }
+
+      if (x >= PLOT.padL && x <= PLOT.padL + plotW && y >= PLOT.padT && y <= PLOT.padT + plotH) {
+        state.hoverFreq = freq;
+        const fs = state.sampleRateHz || 48000;
+        let total = state.config.eqEnabled ? state.config.preampDb : 0;
+        if (state.config.eqEnabled) {
+          for (let i = 0; i < NUM_BANDS; i++) {
+            total += evalBandDbAtFreq(computeSvfBandCoeffs(state.config.bands[i], fs), freq, fs);
+          }
+        }
+        el.bodeReadout.textContent =
+          `${freq} Hz · Response: ${total >= 0 ? "+" : ""}${total.toFixed(2)} dB` +
+          (state.dragBand !== -1 ? ` · Editing Band ${state.dragBand + 1}` : "");
+      } else {
+        state.hoverFreq = null;
+      }
+      drawBode();
+    });
+
+    const stopDrag = (ev) => {
+      if (state.dragBand !== -1) {
+        const b = state.dragBand;
+        state.dragBand = -1;
+        schedulePushBand(b, true);
+        drawBode();
+      }
+      try { canvas.releasePointerCapture(ev.pointerId); } catch (_) {}
+    };
+
+    canvas.addEventListener("pointerup", stopDrag);
+    canvas.addEventListener("pointercancel", stopDrag);
+    canvas.addEventListener("pointerleave", () => {
+      if (state.dragBand === -1) {
+        state.hoverFreq = null;
+        el.bodeReadout.textContent = "Hover plot for frequency & magnitude · Drag dots to edit";
+        drawBode();
+      }
+    });
+
+    window.addEventListener("resize", drawBode);
+  }
+
+  // ---------------------------------------------------------------------------
+  // EQ Table Construction & UI Sync
+  // ---------------------------------------------------------------------------
+  const bandRows = [];
+
+  function buildEqTable() {
+    el.eqTableBody.innerHTML = "";
+    bandRows.length = 0;
+
+    for (let i = 0; i < NUM_BANDS; i++) {
+      const tr = document.createElement("tr");
+
+      // Band #
+      const tdIdx = document.createElement("td");
+      tdIdx.innerHTML = `<span class="band-tag"><span class="band-dot" style="background:${BAND_COLORS[i]}"></span>B${i + 1}</span>`;
+      tr.appendChild(tdIdx);
+
+      // Type
+      const tdType = document.createElement("td");
+      const selType = document.createElement("select");
+      for (const ft of FILTER_TYPES) {
+        const opt = document.createElement("option");
+        opt.value = String(ft.id);
+        opt.textContent = ft.name;
+        selType.appendChild(opt);
+      }
+      tdType.appendChild(selType);
+      tr.appendChild(tdType);
+
+      // Freq
+      const tdFreq = document.createElement("td");
+      const numFreq = document.createElement("input");
+      numFreq.type = "number";
+      numFreq.min = "10";
+      numFreq.max = "22000";
+      numFreq.step = "1";
+      tdFreq.appendChild(numFreq);
+      tr.appendChild(tdFreq);
+
+      // Q
+      const tdQ = document.createElement("td");
+      const numQ = document.createElement("input");
+      numQ.type = "number";
+      numQ.min = "0.10";
+      numQ.max = "20.00";
+      numQ.step = "0.01";
+      tdQ.appendChild(numQ);
+      tr.appendChild(tdQ);
+
+      // Gain (slider + number)
+      const tdGain = document.createElement("td");
+      tdGain.className = "gain-cell";
+      const rngGain = document.createElement("input");
+      rngGain.type = "range";
+      rngGain.min = "-24";
+      rngGain.max = "24";
+      rngGain.step = "0.1";
+      const numGain = document.createElement("input");
+      numGain.type = "number";
+      numGain.min = "-24";
+      numGain.max = "24";
+      numGain.step = "0.1";
+      tdGain.appendChild(rngGain);
+      tdGain.appendChild(numGain);
+      tr.appendChild(tdGain);
+
+      el.eqTableBody.appendChild(tr);
+      bandRows.push({ tr, selType, numFreq, numQ, rngGain, numGain });
+
+      // Events
+      selType.addEventListener("change", () => {
+        state.config.bands[i].type = Number(selType.value);
+        syncBandRowFromState(i);
+        drawBode();
+        schedulePushBand(i, true);
+      });
+
+      numFreq.addEventListener("input", () => {
+        const val = Number(numFreq.value);
+        if (Number.isFinite(val)) {
+          state.config.bands[i].freqHz = clamp(Math.round(val), 10, 22000);
+          drawBode();
+          schedulePushBand(i);
+        }
+      });
+      numFreq.addEventListener("change", () => {
+        syncBandRowFromState(i);
+        schedulePushBand(i, true);
+      });
+
+      numQ.addEventListener("input", () => {
+        const val = Number(numQ.value);
+        if (Number.isFinite(val)) {
+          state.config.bands[i].q = clamp(Math.round(val * 100) / 100, 0.1, 20.0);
+          drawBode();
+          schedulePushBand(i);
+        }
+      });
+      numQ.addEventListener("change", () => {
+        syncBandRowFromState(i);
+        schedulePushBand(i, true);
+      });
+
+      rngGain.addEventListener("input", () => {
+        const val = clamp(Math.round(Number(rngGain.value) * 10) / 10, -24, 24);
+        state.config.bands[i].gainDb = val;
+        numGain.value = val.toFixed(1);
+        drawBode();
+        schedulePushBand(i);
+      });
+
+      numGain.addEventListener("input", () => {
+        const val = Number(numGain.value);
+        if (Number.isFinite(val)) {
+          const c = clamp(Math.round(val * 10) / 10, -24, 24);
+          state.config.bands[i].gainDb = c;
+          rngGain.value = String(c);
+          drawBode();
+          schedulePushBand(i);
+        }
+      });
+      numGain.addEventListener("change", () => {
+        syncBandRowFromState(i);
+        schedulePushBand(i, true);
+      });
+    }
+  }
+
+  function syncBandRowFromState(i) {
+    const b = sanitizeBand(state.config.bands[i]);
+    state.config.bands[i] = b;
+    const row = bandRows[i];
+    const meta = FILTER_TYPES[b.type] || FILTER_TYPES[0];
+    row.tr.classList.toggle("bypassed", b.type === 0);
+    row.selType.value = String(b.type);
+    row.numFreq.value = String(b.freqHz);
+    row.numQ.value = b.q.toFixed(2);
+    row.rngGain.value = String(b.gainDb);
+    row.numGain.value = b.gainDb.toFixed(1);
+
+    row.numFreq.disabled = (b.type === 0);
+    row.numQ.disabled = !meta.hasQ;
+    row.rngGain.disabled = !meta.hasGain;
+    row.numGain.disabled = !meta.hasGain;
+  }
+
+  function syncUiFromConfig() {
+    state.config = sanitizeConfig(state.config);
+    el.selCrossfeed.value = String(state.config.crossfeed);
+    el.chkClipper.checked = state.config.softClipper;
+    el.chkEqEnable.checked = state.config.eqEnabled;
+    el.rngPreamp.value = String(state.config.preampDb);
+    el.numPreamp.value = state.config.preampDb.toFixed(1);
+    for (let i = 0; i < NUM_BANDS; i++) {
+      syncBandRowFromState(i);
+    }
+    drawBode();
+  }
+
+  // ---------------------------------------------------------------------------
+  // AutoEQ .txt Parser & Exporter
+  // ---------------------------------------------------------------------------
+  function parseAutoEqText(text) {
+    const lines = text.split(/\r?\n/);
+    let preampDb = 0.0;
+    const bands = [];
+
+    const typeMap = {
+      PK: 1, PEQ: 1,
+      LSC: 2, LS: 2, LOWSHELF: 2,
+      HSC: 3, HS: 3, HIGHSHELF: 3,
+      LP: 4, LPQ: 4, LOWPASS: 4,
+      HP: 5, HPQ: 5, HIGHPASS: 5,
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+
+      const preMatch = line.match(/^Preamp:\s*([+-]?\d+(?:\.\d+)?)\s*dB/i);
+      if (preMatch) {
+        preampDb = clamp(parseFloat(preMatch[1]), -24.0, 6.0);
+        continue;
+      }
+
+      const filtMatch = line.match(
+        /^Filter(?:\s+\d+)?\s*:\s*(ON|OFF)\s+([A-Za-z]+)\s+Fc\s+([+-]?\d+(?:\.\d+)?)\s*Hz(?:\s+Gain\s+([+-]?\d+(?:\.\d+)?)\s*dB)?(?:\s+Q\s+([+-]?\d+(?:\.\d+)?))?/i
+      );
+      if (filtMatch && bands.length < NUM_BANDS) {
+        const isOn = filtMatch[1].toUpperCase() === "ON";
+        const code = filtMatch[2].toUpperCase();
+        const type = isOn ? (typeMap[code] ?? 0) : 0;
+        const freqHz = parseFloat(filtMatch[3]);
+        const gainDb = filtMatch[4] !== undefined ? parseFloat(filtMatch[4]) : 0.0;
+        const q = filtMatch[5] !== undefined ? parseFloat(filtMatch[5]) : 0.7071;
+        bands.push(sanitizeBand({ type, freqHz, q, gainDb }));
+      }
+    }
+
+    while (bands.length < NUM_BANDS) {
+      bands.push({ type: 0, freqHz: 1000, q: 0.71, gainDb: 0.0 });
+    }
+
+    return {
+      preampDb,
+      bands,
+      activeCount: bands.filter((b) => b.type !== 0).length,
+    };
+  }
+
+  function exportAutoEqText(cfg) {
+    const c = sanitizeConfig(cfg);
+    const out = [`Preamp: ${c.preampDb.toFixed(1)} dB`];
+    for (let i = 0; i < NUM_BANDS; i++) {
+      const b = c.bands[i];
+      const meta = FILTER_TYPES[b.type] || FILTER_TYPES[0];
+      if (b.type === 0) {
+        out.push(`Filter ${i + 1}: OFF PK Fc ${b.freqHz} Hz Gain 0.0 dB Q ${b.q.toFixed(2)}`);
+      } else {
+        out.push(
+          `Filter ${i + 1}: ON ${meta.autoEq} Fc ${b.freqHz} Hz Gain ${b.gainDb.toFixed(1)} dB Q ${b.q.toFixed(2)}`
+        );
+      }
+    }
+    return out.join("\n");
+  }
+
+  // ---------------------------------------------------------------------------
+  // LocalStorage Profile Library
+  // ---------------------------------------------------------------------------
+  function readProfiles() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeProfiles(profiles) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profiles));
+  }
+
+  function renderProfileList() {
+    const profiles = readProfiles();
+    el.profileList.innerHTML = "";
+    if (profiles.length === 0) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "font-size:12px;color:var(--text-muted);padding:6px 2px;";
+      empty.textContent = "No saved profiles yet. Save your current DSP setup locally.";
+      el.profileList.appendChild(empty);
+      return;
+    }
+
+    profiles.forEach((prof, idx) => {
+      const item = document.createElement("div");
+      item.className = "profile-item";
+
+      const meta = document.createElement("div");
+      meta.className = "profile-meta";
+      const activeBands = (prof.config?.bands || []).filter((b) => b.type !== 0).length;
+      meta.innerHTML =
+        `<div class="profile-name"></div>` +
+        `<div class="profile-sub">${activeBands} bands · Pre ${Number(prof.config?.preampDb || 0).toFixed(1)} dB · CF ${prof.config?.crossfeed ?? 0}</div>`;
+      meta.querySelector(".profile-name").textContent = prof.name;
+
+      const actions = document.createElement("div");
+      actions.className = "profile-actions";
+
+      const btnLoad = document.createElement("button");
+      btnLoad.textContent = "Load";
+      btnLoad.addEventListener("click", async () => {
+        state.config = sanitizeConfig(prof.config);
+        syncUiFromConfig();
+        if (state.connected) {
+          const ok = await pushFullConfigToDevice();
+          if (ok) showToast(`Loaded & pushed "${prof.name}" to DAC.`, "ok");
+        } else {
+          showToast(`Loaded "${prof.name}" locally.`, "info");
+        }
+      });
+
+      const btnDel = document.createElement("button");
+      btnDel.className = "danger";
+      btnDel.textContent = "✕";
+      btnDel.title = "Delete profile";
+      btnDel.addEventListener("click", () => {
+        const list = readProfiles();
+        list.splice(idx, 1);
+        writeProfiles(list);
+        renderProfileList();
+        showToast(`Deleted "${prof.name}".`, "info");
+      });
+
+      actions.appendChild(btnLoad);
+      actions.appendChild(btnDel);
+      item.appendChild(meta);
+      item.appendChild(actions);
+      el.profileList.appendChild(item);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Event Wiring
+  // ---------------------------------------------------------------------------
+  el.btnConnect.addEventListener("click", connectDevice);
+  el.btnDisconnect.addEventListener("click", () => disconnectDevice(false));
+
+  el.selCrossfeed.addEventListener("change", () => {
+    state.config.crossfeed = Number(el.selCrossfeed.value);
+    schedulePushGlobals(true);
+  });
+
+  el.chkClipper.addEventListener("change", () => {
+    state.config.softClipper = el.chkClipper.checked;
+    schedulePushGlobals(true);
+  });
+
+  el.chkEqEnable.addEventListener("change", () => {
+    state.config.eqEnabled = el.chkEqEnable.checked;
+    drawBode();
+    schedulePushGlobals(true);
+  });
+
+  el.rngPreamp.addEventListener("input", () => {
+    const val = clamp(Math.round(Number(el.rngPreamp.value) * 10) / 10, -24, 6);
+    state.config.preampDb = val;
+    el.numPreamp.value = val.toFixed(1);
+    drawBode();
+    schedulePushGlobals();
+  });
+
+  el.numPreamp.addEventListener("input", () => {
+    const val = Number(el.numPreamp.value);
+    if (Number.isFinite(val)) {
+      const c = clamp(Math.round(val * 10) / 10, -24, 6);
+      state.config.preampDb = c;
+      el.rngPreamp.value = String(c);
+      drawBode();
+      schedulePushGlobals();
+    }
+  });
+  el.numPreamp.addEventListener("change", () => {
+    el.numPreamp.value = state.config.preampDb.toFixed(1);
+    schedulePushGlobals(true);
+  });
+
+  el.btnResetDsp.addEventListener("click", resetDspOnDevice);
+  el.btnSaveDac.addEventListener("click", saveNvmOnDevice);
+
+  el.btnImportAutoEq.addEventListener("click", async () => {
+    const txt = el.autoeqText.value.trim();
+    if (!txt) {
+      showToast("Paste AutoEQ .txt content first.", "warn");
+      return;
+    }
+    const parsed = parseAutoEqText(txt);
+    if (parsed.activeCount === 0) {
+      showToast("No active Filter lines found in AutoEQ text.", "warn");
+      return;
+    }
+    state.config.eqEnabled = true;
+    state.config.preampDb = parsed.preampDb;
+    state.config.bands = parsed.bands;
+    syncUiFromConfig();
+    if (state.connected) {
+      const ok = await pushFullConfigToDevice();
+      if (ok) showToast(`Imported ${parsed.activeCount} AutoEQ bands & pushed to DAC.`, "ok");
+    } else {
+      showToast(`Imported ${parsed.activeCount} AutoEQ bands locally.`, "info");
+    }
+  });
+
+  el.btnExportAutoEq.addEventListener("click", () => {
+    el.autoeqText.value = exportAutoEqText(state.config);
+    showToast("Exported current EQ to AutoEQ text box.", "info");
+  });
+
+  el.btnLoadFileAutoEq.addEventListener("click", () => el.fileAutoEq.click());
+  el.fileAutoEq.addEventListener("change", async () => {
+    const file = el.fileAutoEq.files && el.fileAutoEq.files[0];
+    if (!file) return;
+    el.autoeqText.value = await file.text();
+    el.fileAutoEq.value = "";
+    showToast(`Loaded "${file.name}". Click Import & Push to apply.`, "info");
+  });
+
+  el.btnDownloadAutoEq.addEventListener("click", () => {
+    const text = exportAutoEqText(state.config);
+    el.autoeqText.value = text;
+    const blob = new Blob([text + "\n"], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "clak2_autoeq.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  el.btnSaveProfile.addEventListener("click", () => {
+    const name = el.inpProfileName.value.trim();
+    if (!name) {
+      showToast("Enter a profile name first.", "warn");
+      return;
+    }
+    const list = readProfiles();
+    const existingIdx = list.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
+    const entry = {
+      name,
+      savedAt: new Date().toISOString(),
+      config: sanitizeConfig(state.config),
+    };
+    if (existingIdx >= 0) {
+      list[existingIdx] = entry;
+    } else {
+      list.unshift(entry);
+    }
+    writeProfiles(list);
+    el.inpProfileName.value = "";
+    renderProfileList();
+    showToast(`Saved profile "${name}" locally.`, "ok");
+  });
+
+  // ---------------------------------------------------------------------------
+  // Init
+  // ---------------------------------------------------------------------------
+  buildEqTable();
+  setupBodeInteraction();
+  syncUiFromConfig();
+  renderProfileList();
+})();
+</script>
+</body>
+</html>

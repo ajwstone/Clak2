@@ -99,7 +99,11 @@ EXCEPTION_FRAME_BYTES = 104
 
 MAX_FLASH_BYTES = 131072
 MAX_ITCM_BYTES = 65536
-MAX_DTCM_STATIC_BYTES = 121280
+MAX_AXI_RO_BYTES = 65536
+AXISRAM_RO_ADDR = 0x24000000
+MAX_DTCM_RO_BYTES = 8192
+DTCM_RO_ADDR = 0x2001C000
+MAX_DTCM_STATIC_BYTES = 105472
 DTCM_DATA_ADDR = 0x20002400
 ITCM_VEC_ADDR = 0x00000000
 ITCM_VEC_SIZE = 1024
@@ -123,7 +127,7 @@ MAX_AUDIO_HOT_BYTES = 16384
 MIN_AUDIO_VFP_OPS = 16
 MAX_SINGLE_FUNC_STACK_BYTES = 1024
 
-INDIRECT_CB_PREFIXES = ("audiod_", "tud_", "dcd_", "usbd_")
+INDIRECT_CB_PREFIXES = ("audiod_", "tud_", "dcd_", "usbd_", "vendord_")
 
 
 def find_tool(tool_base: str) -> str:
@@ -225,6 +229,7 @@ def _verify_sections_and_placement(
         sec_size(".isr_vector")
         + sec_size(".boot_text")
         + sec_size(".itcm")
+        + sec_size(".axi_text")
         + sec_size(".rodata")
         + sec_size(".preinit_array")
         + sec_size(".init_array")
@@ -232,12 +237,30 @@ def _verify_sections_and_placement(
         + sec_size(".data")
     )
     itcm_used = sec_size(".itcm_vector") + sec_size(".itcm")
+    axi_ro_used = sec_size(".axi_text")
+    dtcm_ro_used = sec_size(".rodata")
     dtcm_static_used = sec_size(".data") + sec_size(".bss")
 
     if flash_used > MAX_FLASH_BYTES:
         errors.append(f"Flash usage ({flash_used} B) exceeds {MAX_FLASH_BYTES} B limit")
     if itcm_used > MAX_ITCM_BYTES:
         errors.append(f"ITCM usage ({itcm_used} B) exceeds {MAX_ITCM_BYTES} B limit")
+    if axi_ro_used > MAX_AXI_RO_BYTES:
+        errors.append(
+            f"AXISRAM_RO (.axi_text = {axi_ro_used} B) exceeds {MAX_AXI_RO_BYTES} B limit"
+        )
+    if sec_size(".axi_text") > 0 and sec_addr(".axi_text") != AXISRAM_RO_ADDR:
+        errors.append(
+            f".axi_text expected at 0x{AXISRAM_RO_ADDR:08x}, got {sec_addr('.axi_text')}"
+        )
+    if dtcm_ro_used > MAX_DTCM_RO_BYTES:
+        errors.append(
+            f"DTCM_RO (.rodata = {dtcm_ro_used} B) exceeds {MAX_DTCM_RO_BYTES} B limit"
+        )
+    if sec_size(".rodata") > 0 and sec_addr(".rodata") != DTCM_RO_ADDR:
+        errors.append(
+            f".rodata expected at 0x{DTCM_RO_ADDR:08x}, got {sec_addr('.rodata')}"
+        )
     if dtcm_static_used > MAX_DTCM_STATIC_BYTES:
         errors.append(
             f"DTCM static (.data+.bss = {dtcm_static_used} B) exceeds {MAX_DTCM_STATIC_BYTES} B limit"

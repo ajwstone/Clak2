@@ -11,6 +11,7 @@
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/uart.hpp"
+#include "clak2/platform.hpp"
 
 /// @file dsp_command.hpp
 /// @brief Zero-heap superloop LPUART1 RX command handler for live glitch-free
@@ -172,7 +173,7 @@ ApplyDspCommandByte(uint8_t byte, dsp::DspConfig &config) noexcept {
 
 /// @brief Parses a `:`-prefixed EQ command line (without leading `:` or
 /// trailing newline) into `config`. Leaves `config` untouched on invalid input.
-[[nodiscard]] inline DspCommandAction
+[[nodiscard]] CLAK2_AXI_COLD inline DspCommandAction
 ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
   const char *data = line.data();
   const size_t len = line.size();
@@ -299,7 +300,8 @@ CrossfeedPresetCode(const dsp::Bs2bParams &cf) noexcept {
 class DspCommandProcessor {
 public:
   template <pal::UartRxDriver TUartRx, pal::UartTxDriver TUartTx>
-  void Poll(TUartRx &rx, TUartTx &tx, dsp::SimpleDspPipeline &dsp) noexcept {
+  CLAK2_AXI_COLD void Poll(TUartRx &rx, TUartTx &tx,
+                           dsp::SimpleDspPipeline &dsp) noexcept {
     dsp::DspConfig cfg = dsp.GetConfig();
     bool changed = false;
     bool query = false;

@@ -39,24 +39,6 @@
       }
     },
     {
-      "name": "stm32h7b0-release-dsp",
-      "displayName": "STM32H7B0 Target (Release, BS2B Default + Soft Clipper)",
-      "description": "Optimized production build with BS2B Default crossfeed and C1 cubic soft-knee clipper enabled",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build_dsp",
-      "toolchainFile": "${sourceDir}/cmake/starm-clang-toolchain.cmake",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_FLAGS_RELEASE": "-Os -DNDEBUG",
-        "CMAKE_CXX_FLAGS_RELEASE": "-Os -DNDEBUG",
-        "BUILD_TESTING": "OFF",
-        "CLAK2_ENABLE_LTO": "ON",
-        "CLAK2_DSP_PRESET": "BS2B_DEFAULT",
-        "CLAK2_DSP_SOFT_CLIPPER": "ON",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
-      }
-    },
-    {
       "name": "host-tests",
       "displayName": "Host Unit Tests (Google Test)",
       "description": "Build host unit test suite on development machine",
@@ -103,10 +85,6 @@
     {
       "name": "stm32h7b0-release",
       "configurePreset": "stm32h7b0-release"
-    },
-    {
-      "name": "stm32h7b0-release-dsp",
-      "configurePreset": "stm32h7b0-release-dsp"
     },
     {
       "name": "host-tests",

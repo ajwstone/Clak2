@@ -23,6 +23,7 @@ set(CLAK2_TEST_DRV_PWR_SVC_SOURCES
   svc/test_dsp_command.cpp
   svc/test_telemetry.cpp
   svc/test_volume_controller.cpp
+  svc/test_webusb_protocol.cpp
 )
 
 set(CLAK2_TEST_USB_SOURCES

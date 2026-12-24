@@ -450,8 +450,9 @@ TEST(SimpleDspPipelineTest, DcBlockerCoeffsScaleAcross48kAnd96k) {
   EXPECT_FLOAT_EQ(c_nan.alpha, DcBlocker::kAlpha);
 }
 
-TEST(SimpleDspPipelineTest, MakeBuildDefaultDspConfigIsBypassOnHost) {
-  const DspConfig cfg = MakeBuildDefaultDspConfig();
+TEST(SimpleDspPipelineTest, DefaultDspConfigIsTransparentBypass) {
+  const DspConfig cfg{};
+  EXPECT_FALSE(cfg.eq.enabled);
   EXPECT_FALSE(cfg.crossfeed.enabled);
   EXPECT_FALSE(cfg.soft_clipper.enabled);
 }

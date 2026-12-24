@@ -26,6 +26,7 @@
 #include "clak2/pal/spi.hpp"
 #include "clak2/pal/timer.hpp"
 #include "clak2/pal/uart.hpp"
+#include "clak2/pal/vendor_bulk.hpp"
 #include "clak2/pal/watchdog.hpp"
 #include "clak2/platform.hpp"
 #include "clak2/pwr/power.hpp"
@@ -34,11 +35,13 @@
 #include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/telemetry.hpp"
 #include "clak2/svc/volume_controller.hpp"
+#include "clak2/svc/webusb_protocol.hpp"
 #include "clak2/target/stm32h7/diagnostics.hpp"
 #include "clak2/target/stm32h7/lpuart.hpp"
 #include "clak2/usb/audio_callbacks.hpp"
 #include "clak2/usb/audio_source.hpp"
 #include "clak2/usb/usb_descriptors.hpp"
+#include "clak2/usb/vendor_bulk_driver.hpp"
 #include "mocks/virtual_hardware.hpp"
 
 namespace {
@@ -89,7 +92,7 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
   EXPECT_FALSE(
       clak2::dsp::ComputeSoftClipperCoeffs(clak2::dsp::SoftClipperParams{})
           .enabled);
-  EXPECT_FALSE(clak2::dsp::MakeBuildDefaultDspConfig().crossfeed.enabled);
+  EXPECT_FALSE(clak2::dsp::DspConfig{}.crossfeed.enabled);
   static_assert(clak2::dsp::DspStage<clak2::dsp::DcBlocker>);
   static_assert(clak2::dsp::DspStage<clak2::dsp::SvfEq<>>);
   static_assert(clak2::dsp::DspStage<clak2::dsp::Bs2bCrossfeed>);
@@ -115,6 +118,9 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
       clak2::pal::UartTxDriver<clak2::target::stm32h7::Stm32H7Lpuart1>);
   static_assert(
       clak2::pal::UartRxDriver<clak2::target::stm32h7::Stm32H7Lpuart1>);
+  static_assert(
+      clak2::pal::VendorBulkTransport<clak2::usb::TinyUsbVendorBulkDriver>);
+  EXPECT_EQ(clak2::svc::kWebUsbProtoVer, 1U);
   clak2::dsp::DspConfig cmd_cfg{};
   EXPECT_EQ(clak2::svc::ApplyDspCommandByte('?', cmd_cfg),
             clak2::svc::DspCommandAction::kStatusQuery);

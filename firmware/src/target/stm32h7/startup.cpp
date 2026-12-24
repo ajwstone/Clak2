@@ -26,6 +26,12 @@ extern uint32_t _sitcm_vec;
 extern uint32_t _sitcm_load;
 extern uint32_t _sitcm;
 extern uint32_t _eitcm;
+extern uint32_t _saxi_text_load;
+extern uint32_t _saxi_text;
+extern uint32_t _eaxi_text;
+extern uint32_t _srodata_load;
+extern uint32_t _srodata;
+extern uint32_t _erodata;
 extern uint32_t _sidata;
 extern uint32_t _sdata;
 extern uint32_t _edata;
@@ -112,6 +118,17 @@ void ConfigureMpu5Regions() noexcept {
                       ARM_MPU_RASR(1U, ARM_MPU_AP_FULL, 1U, 0U, 0U, 0U, 0x00U,
                                    ARM_MPU_REGION_SIZE_128KB));
 
+  // Region 5: 64 KB AXI SRAM RO+Exec (0x24000000..0x2400FFFF, WBWA, PRIV_RO,
+  // Exec). Overrides bottom 64 KB of Region 3 for W^X on .axi_text.
+  ARM_MPU_SetRegionEx(5U, ARM_MPU_RBAR(5U, 0x24000000UL),
+                      ARM_MPU_RASR(0U, ARM_MPU_AP_PRO, 1U, 0U, 1U, 1U, 0x00U,
+                                   ARM_MPU_REGION_SIZE_64KB));
+
+  // Region 6: 8 KB DTCM_RO (0x2001C000..0x2001DFFF, PRIV_RO, XN) for .rodata.
+  ARM_MPU_SetRegionEx(6U, ARM_MPU_RBAR(6U, 0x2001C000UL),
+                      ARM_MPU_RASR(1U, ARM_MPU_AP_PRO, 1U, 0U, 0U, 0U, 0x00U,
+                                   ARM_MPU_REGION_SIZE_8KB));
+
   ARM_MPU_Enable(MPU_CTRL_PRIVDEFENA_Msk);
   __DSB();
   __ISB();
@@ -181,10 +198,14 @@ void clak2_boot_init() noexcept {
   (void)ahb2_rb;
   __DSB();
 
-  // 3. Relocate vector table and .itcm hot code into zero-wait ITCM.
+  // 3. Relocate vector table and .itcm hot code into zero-wait ITCM,
+  // .axi_text into write-protected AXISRAM_RO, and .rodata into 0-wait
+  // write-protected DTCM_RO (all before MPU and caches are enabled).
   const auto vec_words = static_cast<size_t>(&_evector_flash - &_svector_flash);
   CopyWords(&_sitcm_vec, &_svector_flash, &_sitcm_vec + vec_words);
   CopyWords(&_sitcm, &_sitcm_load, &_eitcm);
+  CopyWords(&_saxi_text, &_saxi_text_load, &_eaxi_text);
+  CopyWords(&_srodata, &_srodata_load, &_erodata);
 
   // 4. Initialize .data, zero .bss and .dma_buffers, paint unused stack.
   CopyWords(&_sdata, &_sidata, &_edata);

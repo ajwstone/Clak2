@@ -15,14 +15,6 @@
 #include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 
-#ifndef CLAK2_DSP_DEFAULT_CROSSFEED_PRESET
-#define CLAK2_DSP_DEFAULT_CROSSFEED_PRESET 0
-#endif
-
-#ifndef CLAK2_DSP_DEFAULT_SOFT_CLIPPER
-#define CLAK2_DSP_DEFAULT_SOFT_CLIPPER 0
-#endif
-
 namespace clak2::dsp {
 
 /// @brief User-facing parameters for DcBlocker.
@@ -158,29 +150,6 @@ struct DspConfig {
   [[nodiscard]] constexpr bool
   operator==(const DspConfig &) const noexcept = default;
 };
-
-/// @brief Returns the build-time default DSP config selected by CMake options
-/// `CLAK2_DSP_PRESET` and `CLAK2_DSP_SOFT_CLIPPER`.
-[[nodiscard]] constexpr DspConfig MakeBuildDefaultDspConfig() noexcept {
-  CrossfeedPreset preset = CrossfeedPreset::kBypass;
-  if constexpr (CLAK2_DSP_DEFAULT_CROSSFEED_PRESET == 1) {
-    preset = CrossfeedPreset::kDefault;
-  } else if constexpr (CLAK2_DSP_DEFAULT_CROSSFEED_PRESET == 2) {
-    preset = CrossfeedPreset::kCMoy;
-  } else if constexpr (CLAK2_DSP_DEFAULT_CROSSFEED_PRESET == 3) {
-    preset = CrossfeedPreset::kJMeier;
-  } else if constexpr (CLAK2_DSP_DEFAULT_CROSSFEED_PRESET == 4) {
-    preset = CrossfeedPreset::kSpeakerItd;
-  }
-
-  return DspConfig{
-      .crossfeed = MakeBs2bPreset(preset),
-      .soft_clipper =
-          SoftClipperParams{
-              .enabled = (CLAK2_DSP_DEFAULT_SOFT_CLIPPER != 0),
-          },
-  };
-}
 
 /// @brief CLAK2 DSP pipeline: sample-rate-aware DC block, optional BS2B
 /// crossfeed, optional C1 cubic soft-knee clipper, linear-taper underrun

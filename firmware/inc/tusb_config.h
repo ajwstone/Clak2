@@ -30,14 +30,19 @@
 #define CFG_TUD_ENDPOINT0_SIZE 64
 
 // -----------------------------------------------------------------------------
-// Device Class Drivers (UAC1 Audio Only)
+// Device Class Drivers (UAC1 Audio + WebUSB Vendor Bulk Control)
 // -----------------------------------------------------------------------------
 #define CFG_TUD_AUDIO 1
 #define CFG_TUD_HID 0
 #define CFG_TUD_CDC 0
 #define CFG_TUD_MSC 0
 #define CFG_TUD_MIDI 0
-#define CFG_TUD_VENDOR 0
+#define CFG_TUD_VENDOR 1
+
+// Vendor bulk control endpoint (Interface 2: EP 0x02 OUT / EP 0x82 IN)
+#define CFG_TUD_VENDOR_EPSIZE 64
+#define CFG_TUD_VENDOR_RX_BUFSIZE 256
+#define CFG_TUD_VENDOR_TX_BUFSIZE 256
 
 // -----------------------------------------------------------------------------
 // UAC1 Full-Speed Asynchronous Sink Audio Configuration

@@ -9,11 +9,11 @@
 #include "clak2/app/system_manager.hpp"
 #include "clak2/bsp/board_config.hpp"
 #include "clak2/common.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/platform.hpp"
 #include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/telemetry.hpp"
+#include "clak2/svc/webusb_protocol.hpp"
 #include "clak2/target/stm32h7/adc.hpp"
 #include "clak2/target/stm32h7/clock.hpp"
 #include "clak2/target/stm32h7/diagnostics.hpp"
@@ -28,6 +28,7 @@
 #include "clak2/target/stm32h7/usb.hpp"
 #include "clak2/target/stm32h7/watchdog.hpp"
 #include "clak2/usb/audio_source.hpp"
+#include "clak2/usb/vendor_bulk_driver.hpp"
 
 namespace {
 
@@ -51,6 +52,7 @@ using clak2::target::stm32h7::Stm32H7VolumeAdc;
 using clak2::target::stm32h7::Stm32H7Watchdog;
 using clak2::target::stm32h7::ToDmaErrorFlags;
 using clak2::usb::TinyUsbAudioSourceDriver;
+using clak2::usb::TinyUsbVendorBulkDriver;
 
 Stm32H7PowerHardware g_power_hw{};
 Stm32H7SystemTimer g_timer{};
@@ -60,6 +62,7 @@ Stm32H7SaiDma g_sai_dma{};
 Stm32H7VolumeAdc g_adc{};
 Stm32H7Watchdog g_watchdog{};
 TinyUsbAudioSourceDriver g_usb_source{};
+TinyUsbVendorBulkDriver g_vendor_bulk{};
 Stm32H7UsbDevice g_usb_device{};
 Stm32H7Lpuart1 g_lpuart1{};
 constinit clak2::app::AudioStreamScratch g_audio_scratch{};
@@ -72,6 +75,7 @@ clak2::svc::TelemetryReporter<Stm32H7Lpuart1, Stm32H7SystemTimer> g_telemetry{
 constinit clak2::target::stm32h7::IsrCycleTracker g_isr_cycles{};
 constinit std::atomic<uint32_t> g_comp_bounce_trips{0U};
 constinit clak2::svc::DspCommandProcessor g_dsp_cmd{};
+constinit clak2::svc::WebUsbDspService g_webusb_svc{};
 
 SystemManager<Stm32H7PlatformTraits> g_system{{
     .power_hw = g_power_hw,
@@ -121,6 +125,26 @@ SystemManager<Stm32H7PlatformTraits> g_system{{
   };
 }
 
+[[nodiscard]] clak2::svc::WebUsbInfoSnapshot
+BuildWebUsbInfoSnapshot() noexcept {
+  auto &audio = g_system.GetAudioController();
+  return clak2::svc::WebUsbInfoSnapshot{
+      .flags = 0U,
+      .sample_rate_hz = audio.GetDspPipeline().GetSampleRateHz(),
+      .streaming = g_system.IsStreaming(),
+      .vol_reg = g_system.GetDac().GetLastVolumeRegister(),
+      .power_state =
+          static_cast<uint8_t>(std::to_underlying(g_system.GetPowerState())),
+      .dma_cycles = g_isr_cycles.GetDmaCpuMaxCycles(),
+      .isr_cycles = g_isr_cycles.GetDmaWallMaxCycles(),
+      .usb_cycles = g_isr_cycles.GetUsbMaxCycles(),
+      .stack_used_bytes = Stm32H7Diagnostics::MeasureStackUsedBytes(),
+      .underruns = audio.GetUnderrunCount(),
+      .nvm_writes = 0U,
+      .nvm_erases = 0U,
+  };
+}
+
 } // namespace
 
 extern "C" int clak2_app_main() {
@@ -153,13 +177,12 @@ extern "C" int clak2_app_main() {
   // 7. Read deterministic 96-bit UID and start SystemManager + rail sequence.
   const auto uid = Stm32H7Clock::ReadUid();
   g_system.Initialize(uid.w0);
-  g_system.GetAudioController().GetDspPipeline().SetConfig(
-      clak2::dsp::MakeBuildDefaultDspConfig());
 
   while (true) {
     g_system.RunSuperloopIteration();
-    g_dsp_cmd.Poll(g_lpuart1, g_lpuart1,
-                   g_system.GetAudioController().GetDspPipeline());
+    g_webusb_svc.Poll(g_vendor_bulk,
+                      g_system.GetAudioController().GetDspPipeline(),
+                      BuildWebUsbInfoSnapshot());
     g_dsp_cmd.Poll(g_lpuart1, g_lpuart1,
                    g_system.GetAudioController().GetDspPipeline());
     g_telemetry.Poll(BuildTelemetrySnapshot());

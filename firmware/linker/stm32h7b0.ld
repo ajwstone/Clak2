@@ -9,10 +9,12 @@ MEMORY
   FLASH         (rx)  : ORIGIN = 0x08000000, LENGTH = 128K
   DTCM_GUARD    (r)   : ORIGIN = 0x20000000, LENGTH = 1K
   DTCM_STACK    (rw)  : ORIGIN = 0x20000400, LENGTH = 8K
-  DTCM_STATIC   (rw)  : ORIGIN = 0x20002400, LENGTH = 121280
+  DTCM_STATIC   (rw)  : ORIGIN = 0x20002400, LENGTH = 105472
+  DTCM_RO       (r)   : ORIGIN = 0x2001C000, LENGTH = 8K
   DTCM_NOINIT   (rw)  : ORIGIN = 0x2001FDC0, LENGTH = 64
   EMERGENCY_RAM (rw)  : ORIGIN = 0x2001FE00, LENGTH = 512
-  AXISRAM       (rw)  : ORIGIN = 0x24000000, LENGTH = 1024K
+  AXISRAM_RO    (rx)  : ORIGIN = 0x24000000, LENGTH = 64K
+  AXISRAM       (rw)  : ORIGIN = 0x24010000, LENGTH = 960K
   AHBSRAM       (rw)  : ORIGIN = 0x30000000, LENGTH = 128K
 }
 
@@ -51,6 +53,7 @@ SECTIONS
     *(.boot_text)
     *(.boot_text*)
     *startup.cpp.obj(.text .text*)
+    *startup.cpp.obj(.rodata .rodata*)
     KEEP(*(.init))
     KEEP(*(.fini))
     . = ALIGN(4);
@@ -73,14 +76,29 @@ SECTIONS
     _etext = .;
   } >ITCMRAM AT> FLASH
 
-  /* Read-only data in Flash */
+  /* Cold non-ISR runtime code relocated from Flash into PRIV_RO AXISRAM_RO */
+  _saxi_text_load = LOADADDR(.axi_text);
+  .axi_text :
+  {
+    . = ALIGN(4);
+    _saxi_text = .;
+    *(.axi_text)
+    *(.axi_text*)
+    . = ALIGN(4);
+    _eaxi_text = .;
+  } >AXISRAM_RO AT> FLASH
+
+  /* Read-only data relocated from Flash into 0-wait PRIV_RO DTCM_RO */
+  _srodata_load = LOADADDR(.rodata);
   .rodata :
   {
     . = ALIGN(4);
+    _srodata = .;
     *(.rodata)
     *(.rodata*)
     . = ALIGN(4);
-  } >FLASH
+    _erodata = .;
+  } >DTCM_RO AT> FLASH
 
   .preinit_array :
   {
@@ -218,3 +236,7 @@ ASSERT(_eemergency_stack == 0x20020000, "EMERGENCY_RAM must end at top of DTCM")
 ASSERT((_sdma_buffers % 32) == 0, ".dma_buffers must be 32-byte cache-line aligned");
 ASSERT((_evector_flash - _svector_flash) <= 1024, "Vector table must fit within 1 KB ITCM reservation");
 ASSERT(((_eitcm - _sitcm) + 1024) <= 65536, "Relocated ITCM vector table + runtime code must fit in 64 KB ITCMRAM");
+ASSERT(_saxi_text == 0x24000000, ".axi_text must start at AXISRAM_RO 0x24000000");
+ASSERT((_eaxi_text - _saxi_text) <= 65536, ".axi_text must fit in 64 KB AXISRAM_RO");
+ASSERT(_srodata == 0x2001C000, ".rodata must start at DTCM_RO 0x2001C000");
+ASSERT((_erodata - _srodata) <= 8192, ".rodata must fit in 8 KB DTCM_RO");
