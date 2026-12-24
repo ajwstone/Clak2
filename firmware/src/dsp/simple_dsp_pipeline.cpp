@@ -22,46 +22,39 @@ namespace {
   };
 }
 
+CLAK2_NOINLINE void ConcealUnderrun(std::span<StereoFrame> frames,
+                                    size_t clamped_valid, size_t target_frames,
+                                    StereoFrame &last_output_frame,
+                                    bool &in_underrun) noexcept {
+  if (clamped_valid > 0U) {
+    ApplyLinearTaperZeroConceal(frames, clamped_valid, target_frames,
+                                SimpleDspPipeline::kUnderrunTaperFrames);
+  } else if (!in_underrun &&
+             (last_output_frame.l != 0.0f || last_output_frame.r != 0.0f)) {
+    const size_t taper_count =
+        std::min(SimpleDspPipeline::kUnderrunTaperFrames, target_frames);
+    const float inv_den = 1.0f / static_cast<float>(taper_count + 1U);
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
+    for (size_t k = 0U; k < taper_count; ++k) {
+      const float w = static_cast<float>(taper_count - k) * inv_den;
+      frames[k] = ScaleFrame(last_output_frame, w);
+    }
+    if (taper_count < target_frames) {
+      std::ranges::fill(
+          frames.subspan(taper_count, target_frames - taper_count),
+          StereoFrame{});
+    }
+  } else {
+    std::ranges::fill(frames, StereoFrame{});
+  }
+
+  last_output_frame = frames[target_frames - 1U];
+  in_underrun = true;
+}
+
 } // namespace
-
-void SimpleDspPipeline::PublishCompiledCoeffs() noexcept {
-  const auto active = active_slot_.load(std::memory_order_relaxed);
-  const auto next = static_cast<uint8_t>(active ^ 1U);
-  const auto rate_f = static_cast<float>(sample_rate_hz_);
-
-  const Chain::ParamsTuple params{
-      DcBlockerParams{},
-      current_config_.eq,
-      current_config_.crossfeed,
-      current_config_.soft_clipper,
-  };
-  coeff_slots_[next] = Chain::CompileCoeffs(params, rate_f);
-  active_slot_.store(next, std::memory_order_release);
-}
-
-CLAK2_AXI_COLD void
-SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
-  if (sample_rate_hz == 0U) {
-    return;
-  }
-  sample_rate_hz_ = sample_rate_hz;
-  PublishCompiledCoeffs();
-}
-
-CLAK2_AXI_COLD void
-SimpleDspPipeline::SetConfig(const DspConfig &config) noexcept {
-  current_config_ = config;
-  PublishCompiledCoeffs();
-}
-
-void SimpleDspPipeline::Configure(uint32_t sample_rate_hz,
-                                  const DspConfig &config) noexcept {
-  if (sample_rate_hz != 0U) {
-    sample_rate_hz_ = sample_rate_hz;
-  }
-  current_config_ = config;
-  PublishCompiledCoeffs();
-}
 
 CLAK2_HOT_DSP void
 SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
@@ -78,33 +71,12 @@ SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
   const size_t clamped_valid = std::min(valid_frames, target_frames);
   chain_.ProcessBlock(frames.subspan(0U, clamped_valid), coeffs);
 
-  if (clamped_valid == target_frames) {
+  if (clamped_valid == target_frames) [[likely]] {
     last_output_frame_ = frames[target_frames - 1U];
     in_underrun_ = false;
   } else {
-    if (clamped_valid > 0U) {
-      ApplyLinearTaperZeroConceal(frames.subspan(0U, target_frames),
-                                  clamped_valid, target_frames,
-                                  kUnderrunTaperFrames);
-    } else if (!in_underrun_ &&
-               (last_output_frame_.l != 0.0f || last_output_frame_.r != 0.0f)) {
-      const size_t taper_count = std::min(kUnderrunTaperFrames, target_frames);
-      const float inv_den = 1.0f / static_cast<float>(taper_count + 1U);
-      for (size_t k = 0U; k < taper_count; ++k) {
-        const float w = static_cast<float>(taper_count - k) * inv_den;
-        frames[k] = ScaleFrame(last_output_frame_, w);
-      }
-      if (taper_count < target_frames) {
-        std::ranges::fill(
-            frames.subspan(taper_count, target_frames - taper_count),
-            StereoFrame{});
-      }
-    } else {
-      std::ranges::fill(frames.subspan(0U, target_frames), StereoFrame{});
-    }
-
-    last_output_frame_ = frames[target_frames - 1U];
-    in_underrun_ = true;
+    ConcealUnderrun(frames.subspan(0U, target_frames), clamped_valid,
+                    target_frames, last_output_frame_, in_underrun_);
   }
 
   I2sQ31OutputFormatter::FormatFloatToPcm(

@@ -172,11 +172,12 @@ public:
   using Params = SvfEqParams<MaxBands>;
   using Coeffs = SvfEqCoeffs<MaxBands>;
 
-  [[nodiscard]] static Coeffs ComputeCoeffs(const Params &params,
-                                            float sample_rate_hz) noexcept {
+  static void ComputeCoeffsInto(Coeffs &out, const Params &params,
+                                float sample_rate_hz) noexcept {
     if (!params.enabled || !fast_math::is_finite(sample_rate_hz) ||
         sample_rate_hz <= 0.0f) {
-      return Coeffs{};
+      out = Coeffs{};
+      return;
     }
 
     constexpr float kMinPreampDb = -24.0f;
@@ -190,13 +191,10 @@ public:
     const float preamp_gain =
         apply_preamp ? std::powf(10.0f, preamp_db * 0.05f) : 1.0f;
 
-    Coeffs out{
-        .enabled = false,
-        .apply_preamp = apply_preamp,
-        .preamp_gain = preamp_gain,
-        .active_band_count = 0U,
-        .bands = {},
-    };
+    out.enabled = false;
+    out.apply_preamp = apply_preamp;
+    out.preamp_gain = preamp_gain;
+    out.active_band_count = 0U;
 
     uint8_t active_count = 0U;
     for (size_t b = 0U; b < MaxBands; ++b) {
@@ -210,6 +208,12 @@ public:
 
     out.active_band_count = active_count;
     out.enabled = apply_preamp || (active_count > 0U);
+  }
+
+  [[nodiscard]] static Coeffs ComputeCoeffs(const Params &params,
+                                            float sample_rate_hz) noexcept {
+    Coeffs out{};
+    ComputeCoeffsInto(out, params, sample_rate_hz);
     return out;
   }
 

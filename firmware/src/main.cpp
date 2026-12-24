@@ -190,9 +190,16 @@ struct AppRuntime {
 
 AppRuntime g_app{};
 
+CLAK2_AXI_COLD void LoadPersistedPresetOnBoot() noexcept {
+  clak2::dsp::DspConfig persisted_cfg{};
+  if (g_app.preset_store.Load(persisted_cfg)) {
+    g_app.system.GetAudioController().GetDspPipeline().SetConfig(persisted_cfg);
+  }
+}
+
 } // namespace
 
-extern "C" int clak2_app_main() {
+extern "C" CLAK2_AXI_COLD int clak2_app_main() {
   // 1. Configure 4-bit preemption NVIC priority grouping (0 subpriority bits).
   Stm32H7Nvic::ConfigureGrouping();
 
@@ -222,10 +229,7 @@ extern "C" int clak2_app_main() {
   // 6. Load persisted DSP preset (safe before rails/comparators are armed),
   // read deterministic 96-bit UID, and initialize SystemManager (sets USB
   // serial & AudioSystemHooks) strictly before attaching USB D+ pull-up.
-  clak2::dsp::DspConfig persisted_cfg{};
-  if (g_app.preset_store.Load(persisted_cfg)) {
-    g_app.system.GetAudioController().GetDspPipeline().SetConfig(persisted_cfg);
-  }
+  LoadPersistedPresetOnBoot();
   const auto uid = Stm32H7Clock::ReadUid();
   g_app.system.Initialize(uid.w0);
 

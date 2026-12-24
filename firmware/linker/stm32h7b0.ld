@@ -62,7 +62,23 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  /* All runtime code relocated into zero-wait 64 KB ITCM */
+  /* Cold non-ISR runtime code relocated from Flash into PRIV_RO AXISRAM_RO */
+  _saxi_text_load = LOADADDR(.axi_text);
+  .axi_text :
+  {
+    . = ALIGN(4);
+    _saxi_text = .;
+    *(.axi_text)
+    *(.axi_text*)
+    *libc.a:*libm_*.o(.text .text*)
+    *(.text.powf .text.expf .text.tanf .text.__kernel_tanf .text.__rem_pio2f .text.scalbnf .text.lroundf .text.mul64hi .text.__math_* .text.isnanf .text.__aeabi_l2f .text.__ashldi3 .text.__aeabi_ul2f)
+    *(.text.audiod_control_xfer_cb .text.audiod_open .text.audiod_fb_params_prepare .text.audiod_reset .text.dfifo_alloc .text.vendord_open .text.vendord_xfer_cb .text.vendord_reset .text.vendord_init .text.tu_edpt_stream_*)
+    *(.text._GLOBAL__sub_I_*)
+    . = ALIGN(4);
+    _eaxi_text = .;
+  } >AXISRAM_RO AT> FLASH
+
+  /* Hot runtime & ISR code relocated into zero-wait 64 KB ITCM */
   _sitcm_load = LOADADDR(.itcm);
   .itcm :
   {
@@ -78,18 +94,6 @@ SECTIONS
     _eitcm = .;
     _etext = .;
   } >ITCMRAM AT> FLASH
-
-  /* Cold non-ISR runtime code relocated from Flash into PRIV_RO AXISRAM_RO */
-  _saxi_text_load = LOADADDR(.axi_text);
-  .axi_text :
-  {
-    . = ALIGN(4);
-    _saxi_text = .;
-    *(.axi_text)
-    *(.axi_text*)
-    . = ALIGN(4);
-    _eaxi_text = .;
-  } >AXISRAM_RO AT> FLASH
 
   /* Read-only data relocated from Flash into 0-wait PRIV_RO DTCM_RO */
   _srodata_load = LOADADDR(.rodata);

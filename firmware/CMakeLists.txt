@@ -26,6 +26,7 @@ set(CLAK2_DSP_SOURCES
 
 set(CLAK2_CORE_SOURCES
   ${CLAK2_DSP_SOURCES}
+  src/dsp/dsp_coeffs.cpp
   src/usb/usb_descriptors.cpp
   src/usb/audio_source.cpp
   src/usb/audio_callbacks.cpp

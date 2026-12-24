@@ -71,9 +71,9 @@ public:
   /// @brief Starts streaming for the requested format and sample rate.
   /// Stops SAI immediately if the PowerStateMachine rejects transition due to a
   /// latched fault.
-  [[nodiscard]] bool StartStream(AudioFormat format, uint32_t sample_rate_hz,
-                                 PowerFsm &power_fsm,
-                                 bool reset_health_tracking = true) noexcept {
+  [[nodiscard]] CLAK2_AXI_COLD bool
+  StartStream(AudioFormat format, uint32_t sample_rate_hz, PowerFsm &power_fsm,
+              bool reset_health_tracking = true) noexcept {
     const auto profile_opt = GetAudioProfile(sample_rate_hz, format);
     if (!profile_opt.has_value()) {
       return false;

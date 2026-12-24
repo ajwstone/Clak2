@@ -175,12 +175,11 @@ struct Pcm24BitPackedInputFormatter {
       in_ptr += kBytesPerStereoFrame;
     }
 
-    for (; i < frames_to_convert; ++i) {
+    if (i < frames_to_convert) {
       out_ptr[i] = StereoFrame{
           .l = UnpackSample(in_ptr[0], in_ptr[1], in_ptr[2]),
           .r = UnpackSample(in_ptr[3], in_ptr[4], in_ptr[5]),
       };
-      in_ptr += kBytesPerStereoFrame;
     }
 
     return frames_to_convert;
@@ -273,6 +272,9 @@ ApplyLinearTaperZeroConceal(std::span<StereoFrame> frames,
         std::min(taper_frames, end_frame - available_frames);
     const float inv_den = 1.0f / static_cast<float>(taper_count + 1U);
 
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
     for (size_t k = 0; k < taper_count; ++k) {
       const float w = static_cast<float>(taper_count - k) * inv_den;
       frames[available_frames + k] = StereoFrame{
