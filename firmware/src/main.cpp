@@ -71,6 +71,7 @@ clak2::svc::TelemetryReporter<Stm32H7Lpuart1, Stm32H7SystemTimer> g_telemetry{
     g_lpuart1, g_timer, std::span<char>{g_telemetry_line_buf}};
 constinit clak2::target::stm32h7::IsrCycleTracker g_isr_cycles{};
 constinit std::atomic<uint32_t> g_comp_bounce_trips{0U};
+constinit clak2::svc::DspCommandProcessor g_dsp_cmd{};
 
 SystemManager<Stm32H7PlatformTraits> g_system{{
     .power_hw = g_power_hw,
@@ -157,10 +158,10 @@ extern "C" int clak2_app_main() {
 
   while (true) {
     g_system.RunSuperloopIteration();
-    clak2::svc::PollDspCommands(g_lpuart1, g_lpuart1,
-                                g_system.GetAudioController().GetDspPipeline());
-    clak2::svc::PollDspCommands(g_lpuart1, g_lpuart1,
-                                g_system.GetAudioController().GetDspPipeline());
+    g_dsp_cmd.Poll(g_lpuart1, g_lpuart1,
+                   g_system.GetAudioController().GetDspPipeline());
+    g_dsp_cmd.Poll(g_lpuart1, g_lpuart1,
+                   g_system.GetAudioController().GetDspPipeline());
     g_telemetry.Poll(BuildTelemetrySnapshot());
     (void)g_system.EnterSleepIfIdle();
   }

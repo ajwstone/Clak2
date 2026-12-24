@@ -622,5 +622,40 @@ TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
   }
 }
 
+TEST(SimpleDspPipelineTest, FullFourStagePipelineWithSvfEq) {
+  SimpleDspPipeline pipeline;
+  DspConfig cfg{
+      .eq =
+          SvfEqParams<kMaxSvfEqBands>{
+              .enabled = true,
+              .preamp_db = -6.0f,
+          },
+      .crossfeed = MakeBs2bPreset(CrossfeedPreset::kDefault),
+      .soft_clipper = SoftClipperParams{.enabled = true},
+  };
+  cfg.eq.bands[0] = SvfBandParams{
+      .type = SvfFilterType::kBell,
+      .freq_hz = 1000.0f,
+      .q = 1.41f,
+      .gain_db = 6.0f,
+  };
+  pipeline.Configure(kAudioSampleRate48k, cfg);
+  pipeline.Reset();
+
+  std::array<StereoFrame, 96> frames{};
+  for (size_t i = 0U; i < frames.size(); ++i) {
+    const float t = static_cast<float>(i) / 48'000.0f;
+    frames[i] = StereoFrame{
+        .l = 0.8f * std::sin(2.0f * 3.14159265f * 1000.0f * t),
+        .r = 0.0f,
+    };
+  }
+  std::array<SampleQ31, 192> out_pcm{};
+  pipeline.ProcessToQ31(frames, frames.size(), out_pcm);
+  EXPECT_FALSE(pipeline.IsInUnderrun());
+  EXPECT_NE(out_pcm[190], 0);
+  EXPECT_NE(out_pcm[191], 0);
+}
+
 } // namespace
 } // namespace clak2::dsp

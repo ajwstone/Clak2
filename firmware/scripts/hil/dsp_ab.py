@@ -7,6 +7,7 @@ import argparse
 import json
 import math
 import os
+import re
 import secrets
 import select
 import sys
@@ -53,13 +54,33 @@ CLIPPER_ARG_TO_CMD: dict[str, str] = {
     "off": "x",
 }
 
+APO_TYPE_MAP: dict[str, int] = {
+    "PK": 1,
+    "LS": 2,
+    "LSC": 2,
+    "HS": 3,
+    "HSC": 3,
+    "LP": 4,
+    "LPQ": 4,
+    "HP": 5,
+    "HPQ": 5,
+}
+
+EQ_ARG_TO_CMD: dict[str, str] = {
+    "on": "E1",
+    "off": "E0",
+    "reset": "ER",
+}
+
 ABX_TRIALS = 10
 
 
-def send_cmd(ser: serial.Serial, ch: str, timeout_s: float = 1.0) -> dict[str, Any] | None:
-    """Send a single-byte DSP command and wait for its NDJSON dsp_ack frame."""
+def _send_raw_wait_ack(
+    ser: serial.Serial, payload: bytes, timeout_s: float = 1.0
+) -> dict[str, Any] | None:
+    """Send raw command bytes after flushing RX and wait for an NDJSON dsp_ack frame."""
     ser.reset_input_buffer()
-    ser.write(ch.encode("ascii"))
+    ser.write(payload)
     ser.flush()
 
     deadline = time.monotonic() + timeout_s
@@ -79,14 +100,89 @@ def send_cmd(ser: serial.Serial, ch: str, timeout_s: float = 1.0) -> dict[str, A
     return None
 
 
+def send_cmd(ser: serial.Serial, ch: str, timeout_s: float = 1.0) -> dict[str, Any] | None:
+    """Send a single-byte DSP command and wait for its NDJSON dsp_ack frame."""
+    return _send_raw_wait_ack(ser, ch.encode("ascii"), timeout_s=timeout_s)
+
+
+def send_line_cmd(
+    ser: serial.Serial, line: str, timeout_s: float = 1.0
+) -> dict[str, Any] | None:
+    """Send a ':'-prefixed line DSP command and wait for its NDJSON dsp_ack frame."""
+    return _send_raw_wait_ack(ser, f":{line}\n".encode("ascii"), timeout_s=timeout_s)
+
+
+def parse_autoeq_file(path: Path) -> tuple[float, list[tuple[int, int, int, int, int]]]:
+    """Parse an EqualizerAPO / AutoEQ .txt file into (preamp_db, [(idx, type, freq, q_x100, gain_x10), ...])."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    tenths_db = 0
+    bands: list[tuple[int, int, int, int, int]] = []
+
+    preamp_re = re.compile(r"^\s*Preamp:\s*([+-]?\d+(?:\.\d+)?)\s*dB\b", re.IGNORECASE)
+    filter_re = re.compile(
+        r"^\s*Filter\s+\d+:\s+(ON|OFF)\s+([A-Za-z0-9_]+)\s+Fc\s+([+-]?\d+(?:\.\d+)?)\s*Hz(.*)$",
+        re.IGNORECASE,
+    )
+    gain_re = re.compile(r"\bGain\s+([+-]?\d+(?:\.\d+)?)\s*dB\b", re.IGNORECASE)
+    q_re = re.compile(r"\bQ\s+([+-]?\d+(?:\.\d+)?)\b", re.IGNORECASE)
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        m_pre = preamp_re.match(line)
+        if m_pre:
+            raw_pre = float(m_pre.group(1))
+            tenths_db = max(-240, min(60, int(round(raw_pre * 10.0))))
+            continue
+
+        m_flt = filter_re.match(line)
+        if not m_flt:
+            continue
+
+        state = m_flt.group(1).upper()
+        if state != "ON":
+            continue
+
+        ftype = APO_TYPE_MAP.get(m_flt.group(2).upper())
+        if ftype is None:
+            continue
+
+        if len(bands) >= 10:
+            continue
+
+        freq_hz = max(10, min(45000, int(round(float(m_flt.group(3))))))
+        tail = m_flt.group(4)
+
+        m_gain = gain_re.search(tail)
+        gain_val = float(m_gain.group(1)) if m_gain else 0.0
+        gain_x10 = max(-240, min(240, int(round(gain_val * 10.0))))
+
+        m_q = q_re.search(tail)
+        q_val = float(m_q.group(1)) if m_q else 0.71
+        q_x100 = max(10, min(2000, int(round(q_val * 100.0))))
+
+        idx = len(bands)
+        bands.append((idx, ftype, freq_hz, q_x100, gain_x10))
+
+    return tenths_db / 10.0, bands
+
+
 def format_ack_status(ack: dict[str, Any]) -> str:
-    """Format a dsp_ack payload into a human-readable preset + clipper summary."""
+    """Format a dsp_ack payload into a human-readable preset + clipper + EQ summary."""
     cf = ack.get("cf")
     sc = ack.get("sc")
     cf_int = int(cf) if isinstance(cf, int) else -1
     preset_label = PRESET_NAMES.get(cf_int, f"Unknown ({cf})")
     clipper_label = "ON" if sc == 1 else "OFF" if sc == 0 else f"Unknown ({sc})"
-    return f"Crossfeed [{cf}]: {preset_label} | Soft Clipper: {clipper_label}"
+    summary = f"Crossfeed [{cf}]: {preset_label} | Soft Clipper: {clipper_label}"
+    if "eq" in ack:
+        eq = ack.get("eq")
+        eq_label = "ON" if eq == 1 else "OFF" if eq == 0 else f"Unknown ({eq})"
+        nb = ack.get("nb", 0)
+        summary += f" | EQ: {eq_label} ({nb} bands)"
+    return summary
 
 
 def binomial_p_value(correct: int, total: int) -> float:
@@ -119,6 +215,7 @@ def _print_help_banner() -> None:
     _raw_print("  [4]     Speaker +-30 deg ITD (800 Hz 2nd-order + 260 us)")
     _raw_print("  [Space] Instant A/B toggle (Bypass <-> last active preset)")
     _raw_print("  [c]     Toggle soft clipper")
+    _raw_print("  [e]     Toggle EQ")
     _raw_print(f"  [b]     Blind ABX ({ABX_TRIALS} trials: Bypass vs active preset)")
     _raw_print("  [q]     Quit")
     _raw_print("")
@@ -226,6 +323,8 @@ def _run_interactive(ser: serial.Serial) -> int:
                 cmd = last_active_preset if current_cf == 0 else "0"
             elif key in ("c", "C"):
                 cmd = "c"
+            elif key in ("e", "E"):
+                cmd = "e"
             elif key in ("b", "B"):
                 exit_req, _ = _run_abx_session(ser, fd, current_cf)
                 if exit_req:
@@ -254,21 +353,47 @@ def _run_interactive(ser: serial.Serial) -> int:
 
 
 def _run_oneshot(ser: serial.Serial, args: argparse.Namespace) -> int:
-    cmds: list[str] = []
-    if args.set is not None:
-        cmds.append(SET_ARG_TO_CMD[args.set])
-    if args.clipper is not None:
-        cmds.append(CLIPPER_ARG_TO_CMD[args.clipper])
-    if args.status:
-        cmds.append("?")
-
     last_ack: dict[str, Any] | None = None
-    for cmd in cmds:
-        ack = send_cmd(ser, cmd)
+
+    def _exec_byte(ch: str) -> bool:
+        nonlocal last_ack
+        ack = send_cmd(ser, ch)
         if ack is None:
-            print(f"Error: timed out waiting for dsp_ack to command {cmd!r}", file=sys.stderr)
-            return 1
+            print(f"Error: timed out waiting for dsp_ack to command {ch!r}", file=sys.stderr)
+            return False
         last_ack = ack
+        return True
+
+    def _exec_line(line: str) -> bool:
+        nonlocal last_ack
+        ack = send_line_cmd(ser, line)
+        if ack is None:
+            print(f"Error: timed out waiting for dsp_ack to line :{line}", file=sys.stderr)
+            return False
+        last_ack = ack
+        return True
+
+    if args.set is not None and not _exec_byte(SET_ARG_TO_CMD[args.set]):
+        return 1
+    if args.clipper is not None and not _exec_byte(CLIPPER_ARG_TO_CMD[args.clipper]):
+        return 1
+    if args.load_eq is not None:
+        preamp_db, bands = parse_autoeq_file(Path(args.load_eq))
+        tenths_db = int(round(preamp_db * 10.0))
+        if not _exec_line("ER"):
+            return 1
+        if not _exec_line(f"EP{tenths_db}"):
+            return 1
+        for idx, ftype, freq, q_x100, gain_x10 in bands:
+            if not _exec_line(f"EB{idx},{ftype},{freq},{q_x100},{gain_x10}"):
+                return 1
+        if not _exec_line("E1"):
+            return 1
+        print(f"Loaded EQ: preamp {preamp_db:+.1f} dB, {len(bands)} bands")
+    if args.eq is not None and not _exec_line(EQ_ARG_TO_CMD[args.eq]):
+        return 1
+    if args.status and not _exec_byte("?"):
+        return 1
 
     if last_ack is not None:
         print(format_ack_status(last_ack))
@@ -277,7 +402,7 @@ def _run_oneshot(ser: serial.Serial, args: argparse.Namespace) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Live glitch-free CLAK2 crossfeed/clipper A/B testing and blind ABX over LPUART1 VCP."
+        description="Live glitch-free CLAK2 crossfeed/clipper/EQ A/B testing and blind ABX over LPUART1 VCP."
     )
     parser.add_argument(
         "--port",
@@ -303,17 +428,39 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="One-shot soft clipper command and exit",
     )
     parser.add_argument(
+        "--eq",
+        choices=["on", "off", "reset"],
+        default=None,
+        help="One-shot parametric EQ command (on/off/reset) and exit",
+    )
+    parser.add_argument(
+        "--load-eq",
+        default=None,
+        help="Load an EqualizerAPO / AutoEQ .txt profile onto the device and enable EQ",
+    )
+    parser.add_argument(
         "--status",
         action="store_true",
-        help="Query current DSP preset and clipper status and exit",
+        help="Query current DSP preset, clipper, and EQ status and exit",
     )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.load_eq is not None:
+        eq_path = Path(args.load_eq)
+        if not eq_path.is_file():
+            print(f"Error: AutoEQ file not found: {eq_path}", file=sys.stderr)
+            return 1
     port = args.port or detect_stlink_serial_port()
-    is_oneshot = args.set is not None or args.clipper is not None or args.status
+    is_oneshot = (
+        args.set is not None
+        or args.clipper is not None
+        or args.eq is not None
+        or args.load_eq is not None
+        or args.status
+    )
 
     with serial.Serial(port, args.baud, timeout=0.05) as ser:
         time.sleep(0.05)

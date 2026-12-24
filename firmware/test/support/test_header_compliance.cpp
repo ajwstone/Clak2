@@ -18,6 +18,7 @@
 #include "clak2/dsp/sample_conversion.hpp"
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
+#include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/adc.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/pal/nvic.hpp"
@@ -90,17 +91,21 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
           .enabled);
   EXPECT_FALSE(clak2::dsp::MakeBuildDefaultDspConfig().crossfeed.enabled);
   static_assert(clak2::dsp::DspStage<clak2::dsp::DcBlocker>);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::SvfEq<>>);
   static_assert(clak2::dsp::DspStage<clak2::dsp::Bs2bCrossfeed>);
   static_assert(clak2::dsp::DspStage<clak2::dsp::SoftClipper>);
-  static_assert(
-      clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::Bs2bCrossfeed,
-                           clak2::dsp::SoftClipper>::kStageCount == 3U);
+  static_assert(clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::SvfEq<>,
+                                     clak2::dsp::Bs2bCrossfeed,
+                                     clak2::dsp::SoftClipper>::kStageCount ==
+                4U);
   static_assert(clak2::dsp::DspStage<clak2::dsp::DcBlocker>);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::SvfEq<>>);
   static_assert(clak2::dsp::DspStage<clak2::dsp::Bs2bCrossfeed>);
   static_assert(clak2::dsp::DspStage<clak2::dsp::SoftClipper>);
-  static_assert(
-      clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::Bs2bCrossfeed,
-                           clak2::dsp::SoftClipper>::kStageCount == 3U);
+  static_assert(clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::SvfEq<>,
+                                     clak2::dsp::Bs2bCrossfeed,
+                                     clak2::dsp::SoftClipper>::kStageCount ==
+                4U);
   EXPECT_EQ(clak2::drv::DbToPcm5122Register(0.0f), clak2::drv::kVolumeUnityReg);
   EXPECT_EQ(clak2::usb::kAlt24BitPacked, 1U);
   EXPECT_EQ(clak2::usb::AudioSystemHooks{}.context, nullptr);

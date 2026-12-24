@@ -38,9 +38,19 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 try:
+    import serial  # type: ignore
+except Exception:
+    serial = None
+
+try:
     import hil_utils  # type: ignore
 except Exception:
     hil_utils = None
+
+try:
+    import dsp_ab  # type: ignore
+except Exception:
+    dsp_ab = None
 
 USB_MODES: tuple[tuple[int, str, int], ...] = (
     (96000, "S24_3LE", 96000),
@@ -88,6 +98,11 @@ def parse_args() -> argparse.Namespace:
         "--dsp-check",
         action="store_true",
         help="Run gain calibration followed by DSP crossfeed selectivity/parity and soft-clipper checks.",
+    )
+    parser.add_argument(
+        "--eq-check",
+        action="store_true",
+        help="Run gain calibration followed by Cytomic SVF parametric EQ response, parity, and 10-band load checks.",
     )
     return parser.parse_args()
 
@@ -565,26 +580,351 @@ def run_lr_sequence(play_dev: str, cap_dev: str, amp: float) -> bool:
 
 
 def measure_tone_bin_db(samples_1d: np.ndarray, fs: int, freq_hz: float) -> float:
-    """Measures peak bin power near freq_hz in dBFS using a Blackman-Harris window."""
+    """Measures tone power in dBFS using ENBW-normalized Blackman-Harris mainlobe integration."""
     n = samples_1d.size
     if n <= 0 or fs <= 0:
         return -240.0
     x_ac = samples_1d.astype(np.float64, copy=False) - float(np.mean(samples_1d))
     win = signal.windows.blackmanharris(n)
-    cg = float(np.sum(win)) / 2.0
+    win_sum = float(np.sum(win))
+    cg = win_sum / 2.0
     if cg <= 0.0:
         return -240.0
+    enbw = n * float(np.sum(win**2)) / (win_sum**2)
     spec = np.fft.rfft(x_ac * win)
-    pwr = (np.abs(spec) / cg) ** 2
+    pwr = (np.abs(spec) ** 2) / (cg**2 * enbw)
     freqs = np.fft.rfftfreq(n, 1.0 / fs)
-    bw_hz = max(5.0, freq_hz * 0.005)
+    bw_hz = max(3.0, freq_hz * 0.001)
     mask = (freqs >= freq_hz - bw_hz) & (freqs <= freq_hz + bw_hz)
-    if np.any(mask):
-        peak_pwr = float(np.max(pwr[mask]))
+    idx_candidates = np.where(mask)[0]
+    if idx_candidates.size > 0:
+        k0 = int(idx_candidates[int(np.argmax(pwr[idx_candidates]))])
     else:
-        k_near = int(np.clip(round(freq_hz * n / fs), 0, pwr.size - 1))
-        peak_pwr = float(pwr[k_near])
-    return 10.0 * math.log10(max(peak_pwr, 1e-24))
+        k0 = int(np.clip(round(freq_hz * n / fs), 0, pwr.size - 1))
+    half_bw = 6
+    sl = slice(max(0, k0 - half_bw), min(pwr.size, k0 + half_bw + 1))
+    tone_pwr = float(np.sum(pwr[sl]))
+    return 10.0 * math.log10(max(tone_pwr, 1e-24))
+
+
+def svf_mag_db(
+    freqs: np.ndarray | list[float] | tuple[float, ...] | float,
+    fs: float,
+    preamp_db: float,
+    bands: list[tuple[int, float, float, float]] | tuple[tuple[int, float, float, float], ...],
+) -> np.ndarray:
+    """Analytical Cytomic/ZDF SVF cascade magnitude response in dB matching firmware SvfEq."""
+    f = np.asarray(freqs, dtype=np.float64)
+    if fs <= 0.0:
+        return np.zeros_like(f, dtype=np.float64)
+
+    preamp_clamped = max(-24.0, min(6.0, float(preamp_db)))
+    init_gain = 10.0 ** (preamp_clamped / 20.0) if abs(preamp_clamped) >= 1.0e-3 else 1.0
+    total_mag = np.full(f.shape, init_gain, dtype=np.float64)
+
+    max_freq = max(10.0, 0.45 * float(fs))
+    for ftype, fc_raw, q_raw, gain_raw in bands:
+        if ftype == 0:
+            continue
+        fc = max(10.0, min(max_freq, float(fc_raw)))
+        q = max(0.1, min(20.0, float(q_raw)))
+        gain_db = max(-24.0, min(24.0, float(gain_raw)))
+        if ftype in (1, 2, 3) and abs(gain_db) < 1.0e-3:
+            continue
+
+        g0 = math.tan(math.pi * fc / fs)
+        a = 10.0 ** (gain_db / 40.0)
+        g = g0
+        k = 1.0 / q
+
+        if ftype == 1:  # Bell
+            k = 1.0 / (q * a)
+            m0, m1, m2 = 1.0, k * ((a * a) - 1.0), 0.0
+        elif ftype == 2:  # LowShelf
+            sqrt_a = math.sqrt(a)
+            g = g0 / sqrt_a
+            m0, m1, m2 = 1.0, k * (a - 1.0), (a * a) - 1.0
+        elif ftype == 3:  # HighShelf
+            sqrt_a = math.sqrt(a)
+            g = g0 * sqrt_a
+            m0, m1, m2 = a * a, k * (1.0 - a) * a, 1.0 - (a * a)
+        elif ftype == 4:  # LowPass
+            m0, m1, m2 = 0.0, 0.0, 1.0
+        elif ftype == 5:  # HighPass
+            m0, m1, m2 = 1.0, -k, -1.0
+        else:
+            continue
+
+        s = 1j * (np.tan(math.pi * f / fs) / g)
+        denom = (s * s) + (k * s) + 1.0
+        h = ((m0 * denom) + (m1 * s) + m2) / denom
+        total_mag *= np.abs(h)
+
+    return 20.0 * np.log10(np.maximum(total_mag, 1e-12))
+
+
+def _make_multitone(
+    rate: int,
+    dur_s: float,
+    tones: tuple[float, ...],
+    level_dbfs: float,
+) -> np.ndarray:
+    """Generates a stereo multi-tone waveform normalized safely under level_dbfs."""
+    n = int(rate * dur_s)
+    t = np.arange(n, dtype=np.float64) / rate
+    amp_per_tone = (10.0 ** (level_dbfs / 20.0)) / float(max(1, len(tones)))
+    rng = np.random.default_rng(42)
+    phases = rng.uniform(0.0, 2.0 * math.pi, size=len(tones))
+    wave_1d = np.zeros(n, dtype=np.float64)
+    for freq_hz, phase in zip(tones, phases):
+        wave_1d += amp_per_tone * np.sin((2.0 * math.pi * freq_hz * t) + phase)
+    return apply_fade(np.column_stack((wave_1d, wave_1d)), rate)
+
+
+def _read_telem_on_serial(ser: Any, timeout_s: float = 2.0) -> dict[str, Any] | None:
+    """Reads the next non-dsp_ack NDJSON telemetry frame from an already-open serial port."""
+    ser.reset_input_buffer()
+    ser.readline()
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        raw = ser.readline()
+        if not raw:
+            continue
+        text = raw.decode("utf-8", errors="ignore").strip()
+        if not (text.startswith("{") and text.endswith("}")):
+            continue
+        try:
+            frame = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(frame, dict) and "dsp_ack" not in frame and "dma_cyc" in frame:
+            return frame
+    return None
+
+
+def _send_eq_profile(
+    ser: Any,
+    preamp_tenths_db: int,
+    band_cmds: list[tuple[int, int, int, int, int]],
+) -> dict[str, Any]:
+    """Resets EQ, programs preamp + bands, enables EQ, and returns final dsp_ack."""
+    cmds = ["ER", f"EP{preamp_tenths_db}"]
+    for idx, ftype, freq_hz, q_x100, gain_x10 in band_cmds:
+        cmds.append(f"EB{idx},{ftype},{freq_hz},{q_x100},{gain_x10}")
+    cmds.append("E1")
+
+    last_ack: dict[str, Any] | None = None
+    for cmd in cmds:
+        ack = dsp_ab.send_line_cmd(ser, cmd)
+        if ack is None:
+            raise RuntimeError(f"Timed out waiting for dsp_ack to :{cmd}")
+        last_ack = ack
+    assert last_ack is not None
+    return last_ack
+
+
+def run_eq_check(
+    playback_dev: str,
+    capture_dev: str,
+    level_dbfs: float,
+    telem_before: dict[str, Any] | None,
+) -> bool:
+    """Verifies Cytomic SVF EQ frequency response, 48k/96k parity, and 10-band CPU headroom."""
+    if serial is None or hil_utils is None or dsp_ab is None:
+        print("[ERROR] --eq-check requires pyserial, hil_utils, and dsp_ab.")
+        return False
+
+    try:
+        port = hil_utils.detect_stlink_serial_port()
+    except Exception as exc:
+        print(f"[ERROR] --eq-check could not find ST-LINK serial port: {exc}")
+        return False
+
+    tones = (101.0, 317.0, 967.0, 3163.0, 7919.0)
+    rates = ((96000, "S24_3LE", 96000), (48000, "S24_3LE", 48000))
+    dur_s = 2.5
+
+    ref_preamp_db = -6.0
+    ref_bands_cmd = [
+        (0, 2, 150, 71, 60),
+        (1, 1, 1000, 141, 60),
+        (2, 3, 6000, 71, -60),
+    ]
+    ref_bands_svf = [
+        (2, 150.0, 0.71, 6.0),
+        (1, 1000.0, 1.41, 6.0),
+        (3, 6000.0, 0.71, -6.0),
+    ]
+
+    all_ok = True
+    with serial.Serial(port, hil_utils.DEFAULT_BAUD, timeout=0.05) as ser:
+        time.sleep(0.05)
+        orig_ack = dsp_ab.send_cmd(ser, "?")
+        if orig_ack is None:
+            print("[ERROR] Timed out querying initial DSP status '?'")
+            return False
+
+        orig_cf = int(orig_ack.get("cf", 0))
+        orig_sc = int(orig_ack.get("sc", 0))
+
+        try:
+            # Step 1: Baseline (Crossfeed Bypass, Clipper OFF, EQ Reset + Disabled)
+            print(f"\n=== EQ Check Step 1: Baseline ({level_dbfs:.1f} dBFS multi-tone, EQ OFF) ===")
+            for cmd_fn, cmd_arg in (
+                (dsp_ab.send_cmd, "0"),
+                (dsp_ab.send_cmd, "x"),
+                (dsp_ab.send_line_cmd, "ER"),
+                (dsp_ab.send_line_cmd, "E0"),
+            ):
+                if cmd_fn(ser, cmd_arg) is None:
+                    raise RuntimeError(f"Timed out sending baseline command {cmd_arg!r}")
+
+            baseline_db: dict[int, dict[float, tuple[float, float]]] = {}
+            for play_rate, fmt, cap_rate in rates:
+                sig = _make_multitone(play_rate, dur_s, tones, level_dbfs)
+                rec = play_and_record(playback_dev, capture_dev, fmt, play_rate, sig, cap_rate)
+                s0, s1 = find_active_region(rec, cap_rate, dur_s)
+                per_tone: dict[float, tuple[float, float]] = {}
+                for f_hz in tones:
+                    l_db = measure_tone_bin_db(rec[s0:s1, 0], cap_rate, f_hz)
+                    r_db = measure_tone_bin_db(rec[s0:s1, 1], cap_rate, f_hz)
+                    per_tone[f_hz] = (l_db, r_db)
+                baseline_db[play_rate] = per_tone
+                summary_str = ", ".join(
+                    f"{f_hz:.0f}Hz=({per_tone[f_hz][0]:.2f}/{per_tone[f_hz][1]:.2f})"
+                    for f_hz in tones
+                )
+                print(f"  {play_rate} Hz {fmt} baseline L/R dBFS: {summary_str}")
+
+            # Step 2: 3-band reference EQ vs analytical Cytomic SVF + 48k/96k parity
+            print("\n=== EQ Check Step 2: 3-Band Reference EQ vs Analytical Cytomic SVF ===")
+            ack_eq = _send_eq_profile(ser, -60, ref_bands_cmd)
+            print(f"  Device ack: {dsp_ab.format_ack_status(ack_eq)}")
+
+            delta_avg_by_rate: dict[int, dict[float, float]] = {}
+            for play_rate, fmt, cap_rate in rates:
+                sig = _make_multitone(play_rate, dur_s, tones, level_dbfs)
+                rec = play_and_record(playback_dev, capture_dev, fmt, play_rate, sig, cap_rate)
+                s0, s1 = find_active_region(rec, cap_rate, dur_s)
+                expected_arr = svf_mag_db(tones, float(play_rate), ref_preamp_db, ref_bands_svf)
+                delta_avg_by_rate[play_rate] = {}
+                print(f"  {play_rate} Hz {fmt}:")
+                for f_hz, exp_db in zip(tones, expected_arr):
+                    eq_l = measure_tone_bin_db(rec[s0:s1, 0], cap_rate, f_hz)
+                    eq_r = measure_tone_bin_db(rec[s0:s1, 1], cap_rate, f_hz)
+                    base_l, base_r = baseline_db[play_rate][f_hz]
+                    delta_l = eq_l - base_l
+                    delta_r = eq_r - base_r
+                    delta_avg = 0.5 * (delta_l + delta_r)
+                    delta_avg_by_rate[play_rate][f_hz] = delta_avg
+                    err_l = delta_l - float(exp_db)
+                    err_r = delta_r - float(exp_db)
+                    ok_tone = (abs(err_l) <= 0.5) and (abs(err_r) <= 0.5)
+                    all_ok &= ok_tone
+                    print(
+                        f"    {f_hz:6.1f} Hz: L={delta_l:+6.2f} dB (err={err_l:+.2f}), "
+                        f"R={delta_r:+6.2f} dB (err={err_r:+.2f}), "
+                        f"expected={float(exp_db):+6.2f} dB -> {'PASS' if ok_tone else 'FAIL'}"
+                    )
+
+            print("  48k/96k parity (<= 0.30 dB):")
+            for f_hz in tones:
+                parity_diff = abs(delta_avg_by_rate[96000][f_hz] - delta_avg_by_rate[48000][f_hz])
+                ok_parity = parity_diff <= 0.3
+                all_ok &= ok_parity
+                print(
+                    f"    {f_hz:6.1f} Hz: |{delta_avg_by_rate[96000][f_hz]:+.2f} - "
+                    f"{delta_avg_by_rate[48000][f_hz]:+.2f}| = {parity_diff:.3f} dB "
+                    f"-> {'PASS' if ok_parity else 'FAIL'}"
+                )
+
+            # Step 3: Worst-case 10-band EQ + ITD Preset 4 + Soft Clipper ON CPU headroom check
+            print("\n=== EQ Check Step 3: 10-Band EQ + ITD Preset 4 + SoftClipper ON (96 kHz, 2.5 s) ===")
+            full_10_bands = [
+                (0, 2, 80, 71, 30),
+                (1, 1, 160, 120, -20),
+                (2, 1, 320, 141, 15),
+                (3, 1, 640, 150, -15),
+                (4, 1, 1250, 141, 25),
+                (5, 1, 2500, 160, -20),
+                (6, 1, 5000, 141, 20),
+                (7, 3, 8000, 71, -30),
+                (8, 4, 18000, 71, 0),
+                (9, 5, 25, 71, 0),
+            ]
+            ack_10 = _send_eq_profile(ser, -40, full_10_bands)
+            if dsp_ab.send_cmd(ser, "4") is None:
+                raise RuntimeError("Timed out setting ITD Preset 4 ('4')")
+            ack_full = dsp_ab.send_cmd(ser, "s")
+            if ack_full is None:
+                raise RuntimeError("Timed out enabling Soft Clipper ('s')")
+            print(f"  Active DSP config: {dsp_ab.format_ack_status(ack_full)} (nb={ack_10.get('nb')})")
+
+            sig_stress = _make_multitone(96000, 2.5, tones, level_dbfs)
+            raw_stress = encode_pcm(sig_stress, "S24_3LE")
+            stream_samples: list[dict[str, Any]] = []
+            with tempfile.NamedTemporaryFile(suffix=".raw") as tmp_raw:
+                tmp_raw.write(raw_stress)
+                tmp_raw.flush()
+                ser.reset_input_buffer()
+                aplay_proc = subprocess.Popen(
+                    ["aplay", "-D", playback_dev, "-f", "S24_3LE", "-c", "2", "-r", "96000", "-t", "raw", tmp_raw.name],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    t_start = time.monotonic()
+                    while aplay_proc.poll() is None:
+                        elapsed = time.monotonic() - t_start
+                        raw_line = ser.readline()
+                        if not raw_line:
+                            continue
+                        text = raw_line.decode("utf-8", errors="ignore").strip()
+                        if not (text.startswith("{") and text.endswith("}")):
+                            continue
+                        try:
+                            frame = json.loads(text)
+                        except json.JSONDecodeError:
+                            continue
+                        if (
+                            isinstance(frame, dict)
+                            and frame.get("stream") == 1
+                            and 0.5 <= elapsed <= 2.0
+                        ):
+                            stream_samples.append(frame)
+                finally:
+                    aplay_proc.wait(timeout=10.0)
+
+            if len(stream_samples) < 2:
+                print(f"  [FAIL] Insufficient steady-state telemetry frames ({len(stream_samples)}) during 10-band stress run")
+                all_ok = False
+            else:
+                t_first = stream_samples[0]
+                t_last = stream_samples[-1]
+                dma_cyc = max(int(s.get("dma_cyc", 0)) for s in stream_samples)
+                isr_cyc = max(int(s.get("isr_cyc", 0)) for s in stream_samples)
+                usb_cyc = max(int(s.get("usb_cyc", 0)) for s in stream_samples)
+                stk_used = max(int(s.get("stk_used", 0)) for s in stream_samples)
+                urun_delta = int(t_last.get("urun", 0)) - int(t_first.get("urun", 0))
+                ok_cyc = dma_cyc < 60000
+                ok_urun = urun_delta == 0
+                ok_load = ok_cyc and ok_urun
+                all_ok &= ok_load
+                print(
+                    f"  Telemetry ({len(stream_samples)} steady-state frames): "
+                    f"dma_cyc={dma_cyc} (< 60000), isr_cyc={isr_cyc}, "
+                    f"usb_cyc={usb_cyc}, stk_used={stk_used}, urun_delta={urun_delta} (== 0) "
+                    f"-> {'PASS' if ok_load else 'FAIL'}"
+                )
+        finally:
+            dsp_ab.send_line_cmd(ser, "ER")
+            dsp_ab.send_line_cmd(ser, "E0")
+            cf_cmd = str(orig_cf) if 0 <= orig_cf <= 4 else "0"
+            dsp_ab.send_cmd(ser, cf_cmd)
+            dsp_ab.send_cmd(ser, "s" if orig_sc == 1 else "x")
+
+    return all_ok
 
 
 def run_dsp_check(
@@ -794,6 +1134,11 @@ def main() -> int:
                 print("\n=== Telemetry After (--dsp-check): unavailable (ST-LINK/LPUART1 disconnected) ===")
             print(f"\n=== DSP CHECK {'PASSED' if dsp_ok else 'FAILED'} ===")
             return 0 if dsp_ok else 3
+
+        if args.eq_check:
+            eq_ok = run_eq_check(play_dev, cap_dev, level_dbfs, telem_before)
+            print(f"\n=== EQ CHECK {'PASSED' if eq_ok else 'FAILED'} ===")
+            return 0 if eq_ok else 3
 
         # Time-sequenced L/R check (runs in both --lr-only and full modes)
         print(f"\n=== 2. Time-Sequenced L/R Channel Routing ({level_dbfs:.1f} dBFS) ===")

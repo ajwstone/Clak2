@@ -4,25 +4,129 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
+#include <utility>
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/uart.hpp"
 
 /// @file dsp_command.hpp
 /// @brief Zero-heap superloop LPUART1 RX command handler for live glitch-free
-/// DSP preset A/B switching.
+/// DSP preset A/B switching and 10-band SVF EQ loading.
 
 namespace clak2::svc {
 
-inline constexpr size_t kMaxDspCmdBytesPerPoll = 8U;
-inline constexpr size_t kDspAckLineBytes = 28U;
+inline constexpr size_t kMaxDspCmdBytesPerPoll = 16U;
+inline constexpr size_t kDspLineBufferBytes = 48U;
 
 enum class DspCommandAction : uint8_t {
   kNone = 0,
   kConfigChanged = 1,
   kStatusQuery = 2,
 };
+
+namespace detail {
+
+[[nodiscard]] constexpr bool EqLit(const char *data, size_t len,
+                                   const char *lit, size_t lit_len) noexcept {
+  if (len != lit_len) {
+    return false;
+  }
+  for (size_t i = 0U; i < len; ++i) {
+    if (data[i] != lit[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+[[nodiscard]] constexpr bool StartsWith2(const char *data, size_t len, char c0,
+                                         char c1) noexcept {
+  return len >= 2U && data[0U] == c0 && data[1U] == c1;
+}
+
+[[nodiscard]] constexpr bool ParseInt32Field(const char *data, size_t len,
+                                             int32_t &out_val) noexcept {
+  if (len == 0U) {
+    return false;
+  }
+  size_t idx = 0U;
+  bool negative = false;
+  if (data[0U] == '-') {
+    negative = true;
+    idx = 1U;
+  } else if (data[0U] == '+') {
+    idx = 1U;
+  }
+  if (idx >= len) {
+    return false;
+  }
+  constexpr uint32_t kMaxAbs = 1'000'000U;
+  uint32_t acc = 0U;
+  for (; idx < len; ++idx) {
+    const char ch = data[idx];
+    if (ch < '0' || ch > '9') {
+      return false;
+    }
+    acc = (acc * 10U) + static_cast<uint32_t>(ch - '0');
+    if (acc > kMaxAbs) {
+      return false;
+    }
+  }
+  const auto signed_val = static_cast<int32_t>(acc);
+  out_val = negative ? -signed_val : signed_val;
+  return true;
+}
+
+[[nodiscard]] constexpr bool NextCsvInt32(const char *&data, size_t &len,
+                                          int32_t &out_val) noexcept {
+  size_t comma = 0U;
+  while (comma < len && data[comma] != ',') {
+    ++comma;
+  }
+  if (!ParseInt32Field(data, comma, out_val)) {
+    return false;
+  }
+  if (comma < len) {
+    data += comma + 1U;
+    len -= comma + 1U;
+  } else {
+    data += len;
+    len = 0U;
+  }
+  return true;
+}
+
+constexpr void AppendLiteral(char *&ptr, const char *end,
+                             std::string_view text) noexcept {
+  for (const char ch : text) {
+    if (ptr >= end) {
+      return;
+    }
+    *ptr++ = ch;
+  }
+}
+
+constexpr bool AppendUint(char *&ptr, const char *end,
+                          uint32_t value) noexcept {
+  std::array<char, 10> digits{};
+  size_t len = 0U;
+  do {
+    digits[len++] = static_cast<char>('0' + (value % 10U));
+    value /= 10U;
+  } while (value > 0U && len < digits.size());
+  while (len > 0U) {
+    if (ptr >= end) {
+      return false;
+    }
+    *ptr++ = digits[--len];
+  }
+  return true;
+}
+
+} // namespace detail
 
 /// @brief Applies a single ASCII command byte to `config`.
 [[nodiscard]] constexpr DspCommandAction
@@ -55,6 +159,10 @@ ApplyDspCommandByte(uint8_t byte, dsp::DspConfig &config) noexcept {
   case 'X':
     config.soft_clipper.enabled = false;
     return DspCommandAction::kConfigChanged;
+  case 'e':
+  case 'E':
+    config.eq.enabled = !config.eq.enabled;
+    return DspCommandAction::kConfigChanged;
   case '?':
     return DspCommandAction::kStatusQuery;
   default:
@@ -62,7 +170,66 @@ ApplyDspCommandByte(uint8_t byte, dsp::DspConfig &config) noexcept {
   }
 }
 
-/// @brief Maps BS2B crossfeed params to a compact preset code (0..3, 4=custom).
+/// @brief Parses a `:`-prefixed EQ command line (without leading `:` or
+/// trailing newline) into `config`. Leaves `config` untouched on invalid input.
+[[nodiscard]] inline DspCommandAction
+ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
+  const char *data = line.data();
+  const size_t len = line.size();
+  if (detail::EqLit(data, len, "E0", 2U)) {
+    config.eq.enabled = false;
+    return DspCommandAction::kConfigChanged;
+  }
+  if (detail::EqLit(data, len, "E1", 2U)) {
+    config.eq.enabled = true;
+    return DspCommandAction::kConfigChanged;
+  }
+  if (detail::EqLit(data, len, "ER", 2U)) {
+    config.eq.preamp_db = 0.0f;
+    config.eq.bands.fill(dsp::SvfBandParams{});
+    return DspCommandAction::kConfigChanged;
+  }
+  if (detail::StartsWith2(data, len, 'E', 'P')) {
+    int32_t tenths_db = 0;
+    if (!detail::ParseInt32Field(data + 2U, len - 2U, tenths_db) ||
+        tenths_db < -240 || tenths_db > 60) {
+      return DspCommandAction::kNone;
+    }
+    config.eq.preamp_db = static_cast<float>(tenths_db) * 0.1f;
+    return DspCommandAction::kConfigChanged;
+  }
+  if (detail::StartsWith2(data, len, 'E', 'B')) {
+    const char *rest = data + 2U;
+    size_t rest_len = len - 2U;
+    int32_t idx = 0;
+    int32_t type = 0;
+    int32_t freq_hz = 0;
+    int32_t q_x100 = 0;
+    int32_t gain_x10 = 0;
+    if (!detail::NextCsvInt32(rest, rest_len, idx) ||
+        !detail::NextCsvInt32(rest, rest_len, type) ||
+        !detail::NextCsvInt32(rest, rest_len, freq_hz) ||
+        !detail::NextCsvInt32(rest, rest_len, q_x100) ||
+        !detail::NextCsvInt32(rest, rest_len, gain_x10) || rest_len != 0U) {
+      return DspCommandAction::kNone;
+    }
+    if (idx < 0 || std::cmp_greater_equal(idx, dsp::kMaxSvfEqBands) ||
+        type < 0 || type > 5 || freq_hz < 10 || freq_hz > 45000 ||
+        q_x100 < 10 || q_x100 > 2000 || gain_x10 < -240 || gain_x10 > 240) {
+      return DspCommandAction::kNone;
+    }
+    config.eq.bands[static_cast<size_t>(idx)] = dsp::SvfBandParams{
+        .type = static_cast<dsp::SvfFilterType>(type),
+        .freq_hz = static_cast<float>(freq_hz),
+        .q = static_cast<float>(q_x100) * 0.01f,
+        .gain_db = static_cast<float>(gain_x10) * 0.1f,
+    };
+    return DspCommandAction::kConfigChanged;
+  }
+  return DspCommandAction::kNone;
+}
+
+/// @brief Maps BS2B crossfeed params to a compact preset code (0..4, 5=custom).
 [[nodiscard]] constexpr uint8_t
 CrossfeedPresetCode(const dsp::Bs2bParams &cf) noexcept {
   if (!cf.enabled) {
@@ -83,57 +250,111 @@ CrossfeedPresetCode(const dsp::Bs2bParams &cf) noexcept {
   return 5U;
 }
 
-/// @brief Formats fixed 28-byte NDJSON ack `{"dsp_ack":1,"cf":X,"sc":Y}\n`.
-[[nodiscard]] constexpr size_t
-FormatDspAckLine(const dsp::DspConfig &cfg, std::span<uint8_t> out) noexcept {
-  constexpr std::array<uint8_t, kDspAckLineBytes> kTemplate{
-      '{', '"', 'd', 's', 'p', '_', 'a', 'c', 'k', '"', ':', '1', ',', '"',
-      'c', 'f', '"', ':', '0', ',', '"', 's', 'c', '"', ':', '0', '}', '\n',
-  };
-  if (out.size() < kDspAckLineBytes) {
+/// @brief Counts configured non-bypass EQ bands.
+[[nodiscard]] constexpr uint8_t CountConfiguredEqBands(
+    const dsp::SvfEqParams<dsp::kMaxSvfEqBands> &eq) noexcept {
+  uint8_t count = 0U;
+  for (const auto &band : eq.bands) {
+    if (band.type != dsp::SvfFilterType::kBypass) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+/// @brief Formats NDJSON ack `{"dsp_ack":1,"cf":X,"sc":Y,"eq":Z,"nb":N}\n`.
+[[nodiscard]] inline size_t FormatDspAckLine(const dsp::DspConfig &cfg,
+                                             std::span<uint8_t> out) noexcept {
+  constexpr size_t kMinAckCapacity = 48U;
+  if (out.size() < kMinAckCapacity) {
     return 0U;
   }
-  for (size_t i = 0U; i < kDspAckLineBytes; ++i) {
-    out[i] = kTemplate[i];
+
+  auto *begin = reinterpret_cast<char *>(out.data());
+  char *ptr = begin;
+  char *end = begin + out.size();
+
+  detail::AppendLiteral(ptr, end, R"({"dsp_ack":1,"cf":)");
+  if (!detail::AppendUint(ptr, end, CrossfeedPresetCode(cfg.crossfeed))) {
+    return 0U;
   }
-  out[18U] = static_cast<uint8_t>('0' + CrossfeedPresetCode(cfg.crossfeed));
-  out[25U] = static_cast<uint8_t>(cfg.soft_clipper.enabled ? '1' : '0');
-  return kDspAckLineBytes;
+  detail::AppendLiteral(ptr, end, R"(,"sc":)");
+  if (!detail::AppendUint(ptr, end, cfg.soft_clipper.enabled ? 1U : 0U)) {
+    return 0U;
+  }
+  detail::AppendLiteral(ptr, end, R"(,"eq":)");
+  if (!detail::AppendUint(ptr, end, cfg.eq.enabled ? 1U : 0U)) {
+    return 0U;
+  }
+  detail::AppendLiteral(ptr, end, R"(,"nb":)");
+  if (!detail::AppendUint(ptr, end, CountConfiguredEqBands(cfg.eq))) {
+    return 0U;
+  }
+  detail::AppendLiteral(ptr, end, "}\n");
+  return static_cast<size_t>(ptr - begin);
 }
 
-/// @brief Polls up to `kMaxDspCmdBytesPerPoll` bytes in superloop context,
-/// publishes any config changes lock-free to `dsp`, and emits an ack frame
-/// strictly in response to recognized commands or status queries.
-template <pal::UartRxDriver TUartRx, pal::UartTxDriver TUartTx>
-void PollDspCommands(TUartRx &rx, TUartTx &tx,
-                     dsp::SimpleDspPipeline &dsp) noexcept {
-  dsp::DspConfig cfg = dsp.GetConfig();
-  bool changed = false;
-  bool query = false;
+/// @brief Stateful zero-heap superloop command processor handling both instant
+/// single-byte A/B keys and `:`-prefixed EQ configuration lines.
+class DspCommandProcessor {
+public:
+  template <pal::UartRxDriver TUartRx, pal::UartTxDriver TUartTx>
+  void Poll(TUartRx &rx, TUartTx &tx, dsp::SimpleDspPipeline &dsp) noexcept {
+    dsp::DspConfig cfg = dsp.GetConfig();
+    bool changed = false;
+    bool query = false;
 
-  for (size_t i = 0U; i < kMaxDspCmdBytesPerPoll; ++i) {
-    const auto byte = rx.TryReadByte();
-    if (!byte.has_value()) {
-      break;
+    for (size_t i = 0U; i < kMaxDspCmdBytesPerPoll; ++i) {
+      const auto byte_opt = rx.TryReadByte();
+      if (!byte_opt.has_value()) {
+        break;
+      }
+      const uint8_t byte = *byte_opt;
+
+      DspCommandAction action = DspCommandAction::kNone;
+      if (!in_line_) {
+        if (byte == ':') {
+          in_line_ = true;
+          line_len_ = 0U;
+        } else {
+          action = ApplyDspCommandByte(byte, cfg);
+        }
+      } else if (byte == '\n' || byte == '\r') {
+        action = ApplyDspCommandLine(
+            std::string_view{line_buf_.data(), line_len_}, cfg);
+        in_line_ = false;
+        line_len_ = 0U;
+      } else if (line_len_ >= kDspLineBufferBytes) {
+        // Overflow: drop malformed line cleanly and resync.
+        in_line_ = false;
+        line_len_ = 0U;
+      } else {
+        line_buf_[line_len_++] = static_cast<char>(byte);
+      }
+
+      if (action == DspCommandAction::kConfigChanged) {
+        changed = true;
+      } else if (action == DspCommandAction::kStatusQuery) {
+        query = true;
+      }
     }
-    const DspCommandAction action = ApplyDspCommandByte(*byte, cfg);
-    if (action == DspCommandAction::kConfigChanged) {
-      changed = true;
-    } else if (action == DspCommandAction::kStatusQuery) {
-      query = true;
+
+    if (changed) {
+      dsp.SetConfig(cfg);
+    }
+    if (changed || query) {
+      std::array<uint8_t, 64> buf{};
+      const size_t n = FormatDspAckLine(cfg, buf);
+      if (n > 0U) {
+        (void)tx.TryEnqueue(std::span<const uint8_t>{buf}.subspan(0U, n));
+      }
     }
   }
 
-  if (changed) {
-    dsp.SetConfig(cfg);
-  }
-  if (changed || query) {
-    std::array<uint8_t, 32> buf{};
-    const size_t n = FormatDspAckLine(cfg, buf);
-    if (n > 0U) {
-      (void)tx.TryEnqueue(std::span<const uint8_t>{buf}.subspan(0U, n));
-    }
-  }
-}
+private:
+  std::array<char, kDspLineBufferBytes> line_buf_{};
+  size_t line_len_{0U};
+  bool in_line_{false};
+};
 
 } // namespace clak2::svc

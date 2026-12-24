@@ -9,6 +9,7 @@ set(CLAK2_TEST_DSP_SOURCES
   dsp/test_sample_conversion.cpp
   dsp/test_simple_dsp_pipeline.cpp
   dsp/test_soft_clipper.cpp
+  dsp/test_svf_eq.cpp
 )
 
 set(CLAK2_TEST_PAL_SOURCES

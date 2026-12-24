@@ -13,6 +13,7 @@
 #include "clak2/dsp/dsp_chain.hpp"
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
+#include "clak2/dsp/svf_eq.hpp"
 
 #ifndef CLAK2_DSP_DEFAULT_CROSSFEED_PRESET
 #define CLAK2_DSP_DEFAULT_CROSSFEED_PRESET 0
@@ -144,11 +145,13 @@ inline DcBlockerCoeffs DcBlocker::ComputeCoeffs(const Params &params,
 }
 
 static_assert(DspStage<DcBlocker>);
+static_assert(DspStage<SvfEq<kMaxSvfEqBands>>);
 static_assert(DspStage<Bs2bCrossfeed>);
 static_assert(DspStage<SoftClipper>);
 
 /// @brief Combined user-facing DSP stage configuration.
 struct DspConfig {
+  SvfEqParams<kMaxSvfEqBands> eq{};
   Bs2bParams crossfeed{};
   SoftClipperParams soft_clipper{};
 
@@ -186,7 +189,8 @@ struct DspConfig {
 /// analog noise floor (112 dB SNR).
 class SimpleDspPipeline {
 public:
-  using Chain = DspChain<DcBlocker, Bs2bCrossfeed, SoftClipper>;
+  using Chain =
+      DspChain<DcBlocker, SvfEq<kMaxSvfEqBands>, Bs2bCrossfeed, SoftClipper>;
   static constexpr size_t kUnderrunTaperFrames = 4U;
 
   constexpr SimpleDspPipeline() noexcept = default;

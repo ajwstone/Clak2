@@ -31,6 +31,7 @@ void SimpleDspPipeline::PublishCompiledCoeffs() noexcept {
 
   const Chain::ParamsTuple params{
       DcBlockerParams{},
+      current_config_.eq,
       current_config_.crossfeed,
       current_config_.soft_clipper,
   };

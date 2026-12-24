@@ -8,6 +8,7 @@
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/svf_eq.hpp"
 #include "clak2/svc/dsp_command.hpp"
 
 namespace clak2::svc {
@@ -44,7 +45,7 @@ public:
   void ClearTxLog() { tx_log_.clear(); }
 
 private:
-  std::array<uint8_t, 32> rx_buf_{};
+  std::array<uint8_t, 128> rx_buf_{};
   size_t rx_count_{0U};
   size_t rx_pos_{0U};
   std::string tx_log_{};
@@ -85,10 +86,72 @@ TEST(DspCommandTest, ApplyDspCommandByteHandlesAllPresetsAndToggles) {
   EXPECT_EQ(ApplyDspCommandByte('X', cfg), DspCommandAction::kConfigChanged);
   EXPECT_FALSE(cfg.soft_clipper.enabled);
 
+  EXPECT_FALSE(cfg.eq.enabled);
+  EXPECT_EQ(ApplyDspCommandByte('e', cfg), DspCommandAction::kConfigChanged);
+  EXPECT_TRUE(cfg.eq.enabled);
+  EXPECT_EQ(ApplyDspCommandByte('E', cfg), DspCommandAction::kConfigChanged);
+  EXPECT_FALSE(cfg.eq.enabled);
+
   EXPECT_EQ(ApplyDspCommandByte('?', cfg), DspCommandAction::kStatusQuery);
   EXPECT_EQ(ApplyDspCommandByte('\r', cfg), DspCommandAction::kNone);
   EXPECT_EQ(ApplyDspCommandByte('\n', cfg), DspCommandAction::kNone);
   EXPECT_EQ(ApplyDspCommandByte('z', cfg), DspCommandAction::kNone);
+}
+
+TEST(DspCommandTest, ApplyDspCommandLineParsesEqAndRejectsMalformed) {
+  dsp::DspConfig cfg{};
+
+  EXPECT_EQ(ApplyDspCommandLine("E1", cfg), DspCommandAction::kConfigChanged);
+  EXPECT_TRUE(cfg.eq.enabled);
+  EXPECT_EQ(ApplyDspCommandLine("E0", cfg), DspCommandAction::kConfigChanged);
+  EXPECT_FALSE(cfg.eq.enabled);
+
+  EXPECT_EQ(ApplyDspCommandLine("EP-65", cfg),
+            DspCommandAction::kConfigChanged);
+  EXPECT_FLOAT_EQ(cfg.eq.preamp_db, -6.5f);
+  EXPECT_EQ(ApplyDspCommandLine("EP+30", cfg),
+            DspCommandAction::kConfigChanged);
+  EXPECT_FLOAT_EQ(cfg.eq.preamp_db, 3.0f);
+
+  // Invalid preamp values leave config unchanged.
+  EXPECT_EQ(ApplyDspCommandLine("EP-300", cfg), DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EP70", cfg), DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EP+", cfg), DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EP99999999", cfg), DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EPabc", cfg), DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EP", cfg), DspCommandAction::kNone);
+  EXPECT_FLOAT_EQ(cfg.eq.preamp_db, 3.0f);
+
+  // Valid band command.
+  EXPECT_EQ(ApplyDspCommandLine("EB0,2,105,71,55", cfg),
+            DspCommandAction::kConfigChanged);
+  EXPECT_EQ(cfg.eq.bands[0].type, dsp::SvfFilterType::kLowShelf);
+  EXPECT_FLOAT_EQ(cfg.eq.bands[0].freq_hz, 105.0f);
+  EXPECT_FLOAT_EQ(cfg.eq.bands[0].q, 0.71f);
+  EXPECT_FLOAT_EQ(cfg.eq.bands[0].gain_db, 5.5f);
+
+  // Invalid band commands leave band 0 untouched.
+  EXPECT_EQ(ApplyDspCommandLine("EB10,1,1000,100,30", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EB0,6,1000,100,30", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EB0,1,5,100,30", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EB0,1,1000,5,30", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EB0,1,1000,100,300", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EB0,1,1000,100", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("EB0,1,1000,100,30,9", cfg),
+            DspCommandAction::kNone);
+  EXPECT_EQ(ApplyDspCommandLine("UNKNOWN", cfg), DspCommandAction::kNone);
+  EXPECT_FLOAT_EQ(cfg.eq.bands[0].freq_hz, 105.0f);
+
+  // Reset clears preamp and all bands.
+  EXPECT_EQ(ApplyDspCommandLine("ER", cfg), DspCommandAction::kConfigChanged);
+  EXPECT_FLOAT_EQ(cfg.eq.preamp_db, 0.0f);
+  EXPECT_EQ(CountConfiguredEqBands(cfg.eq), 0U);
 }
 
 TEST(DspCommandTest, CrossfeedPresetCodeCoversAllStatesAndCustom) {
@@ -112,48 +175,59 @@ TEST(DspCommandTest, CrossfeedPresetCodeCoversAllStatesAndCustom) {
 
 TEST(DspCommandTest, FormatDspAckLineExactOutputAndBoundsCheck) {
   dsp::DspConfig cfg{
+      .eq = dsp::SvfEqParams<dsp::kMaxSvfEqBands>{.enabled = true},
       .crossfeed = dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kCMoy),
       .soft_clipper = dsp::SoftClipperParams{.enabled = true},
   };
+  cfg.eq.bands[0].type = dsp::SvfFilterType::kBell;
+  cfg.eq.bands[2].type = dsp::SvfFilterType::kHighShelf;
 
-  std::array<uint8_t, kDspAckLineBytes - 1U> small_buf{};
+  std::array<uint8_t, 47U> small_buf{};
   EXPECT_EQ(FormatDspAckLine(cfg, small_buf), 0U);
 
-  std::array<uint8_t, 32> buf{};
+  std::array<uint8_t, 64> buf{};
   const size_t n = FormatDspAckLine(cfg, buf);
-  ASSERT_EQ(n, kDspAckLineBytes);
+  ASSERT_GT(n, 0U);
   const std::string line(reinterpret_cast<const char *>(buf.data()), n);
-  EXPECT_EQ(line, "{\"dsp_ack\":1,\"cf\":2,\"sc\":1}\n");
+  EXPECT_EQ(line, "{\"dsp_ack\":1,\"cf\":2,\"sc\":1,\"eq\":1,\"nb\":2}\n");
 }
 
-TEST(DspCommandTest, PollDspCommandsMutatesPublishesAcksAndBoundsReads) {
+TEST(DspCommandTest, ProcessorHandlesCommandsLinesFragmentationAndOverflow) {
   MockUart uart;
   dsp::SimpleDspPipeline dsp;
+  DspCommandProcessor proc;
 
   // Empty RX does not emit any traffic.
-  PollDspCommands(uart, uart, dsp);
+  proc.Poll(uart, uart, dsp);
   EXPECT_TRUE(uart.GetTxLog().empty());
 
   // Status query emits ack without modifying config.
   uart.PushRx("?");
-  PollDspCommands(uart, uart, dsp);
-  EXPECT_EQ(uart.GetTxLog(), "{\"dsp_ack\":1,\"cf\":0,\"sc\":0}\n");
+  proc.Poll(uart, uart, dsp);
+  EXPECT_EQ(uart.GetTxLog(),
+            "{\"dsp_ack\":1,\"cf\":0,\"sc\":0,\"eq\":0,\"nb\":0}\n");
   uart.ClearTxLog();
 
-  // Command burst exceeding kMaxDspCmdBytesPerPoll stops cleanly at limit.
-  uart.PushRx("1s______3");
-  PollDspCommands(uart, uart, dsp);
+  // Fragmented :EB command across multiple polls (kMaxDspCmdBytesPerPoll = 16).
+  uart.PushRx(":EB1,1,1000,141,60\n");
+  proc.Poll(uart, uart, dsp);
+  EXPECT_TRUE(uart.GetTxLog().empty());
+  proc.Poll(uart, uart, dsp);
+  EXPECT_EQ(dsp.GetConfig().eq.bands[1].type, dsp::SvfFilterType::kBell);
+  EXPECT_FLOAT_EQ(dsp.GetConfig().eq.bands[1].gain_db, 6.0f);
+  EXPECT_EQ(uart.GetTxLog(),
+            "{\"dsp_ack\":1,\"cf\":0,\"sc\":0,\"eq\":0,\"nb\":1}\n");
+  uart.ClearTxLog();
+
+  // Line overflow drops cleanly and resyncs for the next command.
+  uart.PushRx(":" + std::string(kDspLineBufferBytes + 4U, 'A') + "1");
+  for (int i = 0; i < 6; ++i) {
+    proc.Poll(uart, uart, dsp);
+  }
   EXPECT_EQ(dsp.GetConfig().crossfeed,
             dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kDefault));
-  EXPECT_TRUE(dsp.GetConfig().soft_clipper.enabled);
-  EXPECT_EQ(uart.GetTxLog(), "{\"dsp_ack\":1,\"cf\":1,\"sc\":1}\n");
-  uart.ClearTxLog();
-
-  // Next poll picks up remaining '3' byte.
-  PollDspCommands(uart, uart, dsp);
-  EXPECT_EQ(dsp.GetConfig().crossfeed,
-            dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kJMeier));
-  EXPECT_EQ(uart.GetTxLog(), "{\"dsp_ack\":1,\"cf\":3,\"sc\":1}\n");
+  EXPECT_EQ(uart.GetTxLog(),
+            "{\"dsp_ack\":1,\"cf\":1,\"sc\":0,\"eq\":0,\"nb\":1}\n");
 }
 
 } // namespace
