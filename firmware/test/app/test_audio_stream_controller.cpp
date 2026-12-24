@@ -190,6 +190,11 @@ TEST_F(AudioStreamControllerTest,
   ctrl_.OnDmaErrorIsr(pal::DmaErrorFlags::kTransferError);
   EXPECT_FALSE(ctrl_.ServiceRecovery(power_fsm_));
   EXPECT_FALSE(ctrl_.CheckDmaHealth(timer_.GetTickMs()));
+
+  // Stall latch is sticky until hardware reset: StartStream() refuses restart.
+  EXPECT_FALSE(ctrl_.StartStream(AudioFormat::kPcm24BitPacked,
+                                 kAudioSampleRate96k, power_fsm_));
+  EXPECT_FALSE(ctrl_.CheckDmaHealth(timer_.GetTickMs()));
 }
 
 TEST_F(AudioStreamControllerTest, StartStreamPropagatesSampleRateToDsp) {

@@ -10,7 +10,7 @@
 #include "clak2/pal/flash_nvm.hpp"
 #include "clak2/pal/timer.hpp"
 #include "clak2/platform.hpp"
-#include "clak2/svc/webusb_protocol.hpp"
+#include "clak2/svc/dsp_codec.hpp"
 
 /// @file preset_nvm_store.hpp
 /// @brief Single-preset wear-leveled 2-sector internal Flash append-only log
@@ -43,7 +43,7 @@ inline constexpr size_t kNvmOffPayload = 16U;
 inline constexpr size_t kNvmOffCrc32 = 120U;
 inline constexpr size_t kNvmOffCommit = 124U;
 
-static_assert(kNvmOffPayload + kWebUsbDspConfigBytes <= kNvmOffCrc32,
+static_assert(kNvmOffPayload + kDspConfigWireBytes <= kNvmOffCrc32,
               "88 B canonical DspConfig payload must fit before CRC-32");
 
 enum class NvmSaveResult : uint8_t {
@@ -64,44 +64,44 @@ IsAllErased(std::span<const uint8_t> bytes) noexcept {
 [[nodiscard]] inline bool
 ValidateRecord(std::span<const uint8_t, kNvmRecordBytes> rec, uint32_t &out_seq,
                uint32_t &out_erase_count) noexcept {
-  if (webusb_detail::ReadLeU32(rec, kNvmOffMagic) != kNvmRecordMagic) {
+  if (dsp_codec::ReadLeU32(rec, kNvmOffMagic) != kNvmRecordMagic) {
     return false;
   }
-  if (webusb_detail::ReadLeU16(rec, kNvmOffVersion) != kNvmRecordVersion) {
+  if (dsp_codec::ReadLeU16(rec, kNvmOffVersion) != kNvmRecordVersion) {
     return false;
   }
-  if (webusb_detail::ReadLeU32(rec, kNvmOffCommit) != kNvmCommitMagic) {
+  if (dsp_codec::ReadLeU32(rec, kNvmOffCommit) != kNvmCommitMagic) {
     return false;
   }
   const uint32_t expected_crc = ComputeCrc32(rec.subspan(0U, kNvmOffCrc32));
-  const uint32_t actual_crc = webusb_detail::ReadLeU32(rec, kNvmOffCrc32);
+  const uint32_t actual_crc = dsp_codec::ReadLeU32(rec, kNvmOffCrc32);
   if (expected_crc != actual_crc) {
     return false;
   }
-  const uint32_t seq = webusb_detail::ReadLeU32(rec, kNvmOffSeq);
+  const uint32_t seq = dsp_codec::ReadLeU32(rec, kNvmOffSeq);
   if (seq == 0U) {
     return false;
   }
   out_seq = seq;
-  out_erase_count = webusb_detail::ReadLeU32(rec, kNvmOffEraseCount);
+  out_erase_count = dsp_codec::ReadLeU32(rec, kNvmOffEraseCount);
   return true;
 }
 
 inline void
 BuildRecord(std::span<uint8_t, kNvmRecordBytes> rec, uint32_t seq,
             uint32_t erase_count,
-            std::span<const uint8_t, kWebUsbDspConfigBytes> wire) noexcept {
+            std::span<const uint8_t, kDspConfigWireBytes> wire) noexcept {
   std::ranges::fill(rec, uint8_t{0U});
-  webusb_detail::WriteLeU32(rec, kNvmOffMagic, kNvmRecordMagic);
-  webusb_detail::WriteLeU16(rec, kNvmOffVersion, kNvmRecordVersion);
-  webusb_detail::WriteLeU16(rec, kNvmOffFlags, 0U);
-  webusb_detail::WriteLeU32(rec, kNvmOffSeq, seq);
-  webusb_detail::WriteLeU32(rec, kNvmOffEraseCount, erase_count);
-  std::copy_n(wire.begin(), kWebUsbDspConfigBytes,
+  dsp_codec::WriteLeU32(rec, kNvmOffMagic, kNvmRecordMagic);
+  dsp_codec::WriteLeU16(rec, kNvmOffVersion, kNvmRecordVersion);
+  dsp_codec::WriteLeU16(rec, kNvmOffFlags, 0U);
+  dsp_codec::WriteLeU32(rec, kNvmOffSeq, seq);
+  dsp_codec::WriteLeU32(rec, kNvmOffEraseCount, erase_count);
+  std::copy_n(wire.begin(), kDspConfigWireBytes,
               rec.begin() + static_cast<ptrdiff_t>(kNvmOffPayload));
   const uint32_t crc = ComputeCrc32(rec.subspan(0U, kNvmOffCrc32));
-  webusb_detail::WriteLeU32(rec, kNvmOffCrc32, crc);
-  webusb_detail::WriteLeU32(rec, kNvmOffCommit, kNvmCommitMagic);
+  dsp_codec::WriteLeU32(rec, kNvmOffCrc32, crc);
+  dsp_codec::WriteLeU32(rec, kNvmOffCommit, kNvmCommitMagic);
 }
 
 } // namespace nvm_detail
@@ -168,7 +168,7 @@ public:
     saved_wire_ = scans[winner].best_wire;
     has_saved_ = true;
 
-    webusb_detail::DecodeDspConfigClamped(saved_wire_, out_cfg);
+    dsp_codec::DecodeDspConfigClamped(saved_wire_, out_cfg);
     return true;
   }
 
@@ -176,8 +176,8 @@ public:
   /// power-fail-safe 2-sector rotation.
   [[nodiscard]] CLAK2_AXI_COLD NvmSaveResult Save(const dsp::DspConfig &cfg,
                                                   uint32_t now_ms) noexcept {
-    std::array<uint8_t, kWebUsbDspConfigBytes> wire{};
-    webusb_detail::EncodeDspConfig(cfg, wire);
+    std::array<uint8_t, kDspConfigWireBytes> wire{};
+    dsp_codec::EncodeDspConfig(cfg, wire);
 
     if (has_saved_ && wire == saved_wire_) {
       return NvmSaveResult::kNoChange;
@@ -239,7 +239,7 @@ private:
     uint32_t best_seq{0U};
     uint32_t best_erase_count{0U};
     size_t next_free_slot{0U};
-    std::array<uint8_t, kWebUsbDspConfigBytes> best_wire{};
+    std::array<uint8_t, kDspConfigWireBytes> best_wire{};
   };
 
   [[nodiscard]] CLAK2_AXI_COLD SectorScan
@@ -287,7 +287,7 @@ private:
         scan.best_seq = seq;
         scan.best_erase_count = erases;
         std::copy_n(rec.begin() + static_cast<ptrdiff_t>(kNvmOffPayload),
-                    kWebUsbDspConfigBytes, scan.best_wire.begin());
+                    kDspConfigWireBytes, scan.best_wire.begin());
       }
     }
     return scan;
@@ -296,7 +296,7 @@ private:
   [[nodiscard]] CLAK2_AXI_COLD bool
   WriteRecordAt(uint8_t sector_idx, size_t slot_idx, uint32_t seq,
                 uint32_t erases,
-                std::span<const uint8_t, kWebUsbDspConfigBytes> wire) noexcept {
+                std::span<const uint8_t, kDspConfigWireBytes> wire) noexcept {
     std::array<uint8_t, kNvmRecordBytes> rec{};
     nvm_detail::BuildRecord(rec, seq, erases, wire);
     const size_t base_off = slot_idx * kNvmRecordBytes;
@@ -317,7 +317,7 @@ private:
 
   [[nodiscard]] CLAK2_AXI_COLD bool CompactAndRotate(
       uint32_t new_seq,
-      std::span<const uint8_t, kWebUsbDspConfigBytes> wire) noexcept {
+      std::span<const uint8_t, kDspConfigWireBytes> wire) noexcept {
     const auto old_sector = active_sector_;
     const auto target_sector = static_cast<uint8_t>(old_sector ^ 1U);
 
@@ -344,7 +344,7 @@ private:
   }
 
   TFlash &flash_;
-  std::array<uint8_t, kWebUsbDspConfigBytes> saved_wire_{};
+  std::array<uint8_t, kDspConfigWireBytes> saved_wire_{};
   uint32_t write_count_{0U};
   uint32_t erase_count_{0U};
   uint32_t last_save_ms_{0U};

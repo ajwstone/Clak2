@@ -99,6 +99,40 @@ MakeUsbStringDesc(std::array<char16_t, N> str) noexcept {
   return desc;
 }
 
+template <size_t N> struct DescriptorBuilder {
+  std::array<uint8_t, N> data{};
+  size_t pos = 0U;
+
+  constexpr void Push(uint8_t byte) noexcept { data[pos++] = byte; }
+
+  constexpr void PushBytes(std::span<const uint8_t> bytes) noexcept {
+    for (const uint8_t byte : bytes) {
+      Push(byte);
+    }
+  }
+
+  constexpr void PushU16Le(uint16_t val) noexcept {
+    Push(LoByte(val));
+    Push(HiByte(val));
+  }
+
+  constexpr void PushU24Le(uint32_t val) noexcept {
+    Push(Byte0(val));
+    Push(Byte1(val));
+    Push(Byte2(val));
+  }
+
+  constexpr void PushUtf16Le(std::span<const char16_t> chars) noexcept {
+    for (const char16_t ch : chars) {
+      PushU16Le(static_cast<uint16_t>(ch));
+    }
+  }
+};
+
+constexpr size_t AsStreamingAltLen(size_t num_rates) noexcept {
+  return 9U + 7U + (8U + (num_rates * 3U)) + 9U + 7U + 9U;
+}
+
 inline constexpr size_t kConfigHeaderLen = 9U;
 inline constexpr size_t kAudioIadLen = 8U;
 inline constexpr size_t kAcInterfaceLen = 9U;
@@ -109,8 +143,8 @@ inline constexpr size_t kOutputTerminalLen = 9U;
 inline constexpr size_t kCsAcTotalLen =
     kCsAcHeaderLen + kInputTerminalLen + kFeatureUnitLen + kOutputTerminalLen;
 inline constexpr size_t kAsAlt0Len = 9U;
-inline constexpr size_t kAsAlt1StreamingLen = 9U + 7U + 14U + 9U + 7U + 9U;
-inline constexpr size_t kAsAlt2StreamingLen = 9U + 7U + 11U + 9U + 7U + 9U;
+inline constexpr size_t kAsAlt1StreamingLen = AsStreamingAltLen(2U);
+inline constexpr size_t kAsAlt2StreamingLen = AsStreamingAltLen(1U);
 inline constexpr size_t kVendorItfLen = 9U + 7U + 7U;
 inline constexpr size_t kConfigTotalLen =
     kConfigHeaderLen + kAudioIadLen + kAcInterfaceLen + kCsAcTotalLen +
@@ -123,6 +157,344 @@ static_assert(kAsAlt2StreamingLen == 52U,
               "UAC1 AS Alt 2 streaming section must be 52 B");
 static_assert(kVendorItfLen == 23U, "Vendor bulk interface must be 23 B");
 static_assert(kConfigTotalLen == 208U, "Total config descriptor must be 208 B");
+
+template <size_t N>
+consteval void AppendAsEndpointBlock(DescriptorBuilder<N> &out,
+                                     uint16_t max_packet_size) noexcept {
+  // Standard AS Isochronous Data OUT Endpoint Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescEndpoint,
+      kEpOutAudio,
+      kEpAttrIsoAsync,
+      LoByte(max_packet_size),
+      HiByte(max_packet_size),
+      1U,
+      0U,
+      kEpInFeedback,
+  }));
+
+  // CS AS Isochronous Data Endpoint Descriptor (7 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      7U,
+      kDescCsEndpoint,
+      kCsEpGeneral,
+      kCsEpAttrSampleFreqCtrl,
+      0U,
+      0x00U,
+      0x00U,
+  }));
+
+  // Standard AS Isochronous Synch Feedback IN Endpoint Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescEndpoint,
+      kEpInFeedback,
+      kEpAttrIsoFeedback,
+      kFeedbackPacketSize,
+      0U,
+      1U,
+      kFeedbackRefreshExp,
+      0U,
+  }));
+}
+
+template <size_t N>
+consteval void
+AppendAsStreamingAlt(DescriptorBuilder<N> &out, uint8_t alt_setting,
+                     uint8_t subframe_size, uint8_t bit_resolution,
+                     uint16_t max_packet_size,
+                     std::span<const uint32_t> sample_rates) noexcept {
+  // Standard AS Interface Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescInterface,
+      kItfAudioStreaming,
+      alt_setting,
+      2U,
+      kUsbClassAudio,
+      kSubClassAudioStreaming,
+      0x00U,
+      0U,
+  }));
+
+  // CS AS General Descriptor (7 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      7U,
+      kDescCsInterface,
+      kAsGeneral,
+      kEntityInputTerminal,
+      1U,
+      LoByte(kPcmFormatTag),
+      HiByte(kPcmFormatTag),
+  }));
+
+  // Type I Format Descriptor (8 + 3 * sample_rates.size() B)
+  const auto format_desc_len =
+      static_cast<uint8_t>(8U + (sample_rates.size() * 3U));
+  out.PushBytes(std::to_array<uint8_t>({
+      format_desc_len,
+      kDescCsInterface,
+      kAsFormatType,
+      kFormatTypeI,
+      2U,
+      subframe_size,
+      bit_resolution,
+      static_cast<uint8_t>(sample_rates.size()),
+  }));
+  for (const uint32_t rate : sample_rates) {
+    out.PushU24Le(rate);
+  }
+
+  AppendAsEndpointBlock(out, max_packet_size);
+}
+
+[[nodiscard]] consteval auto MakeConfigDescriptor() noexcept {
+  DescriptorBuilder<kConfigTotalLen> out{};
+
+  // Configuration Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescConfig,
+      LoByte(static_cast<uint16_t>(kConfigTotalLen)),
+      HiByte(static_cast<uint16_t>(kConfigTotalLen)),
+      kTotalInterfaces,
+      1U,
+      0U,
+      kAttrSelfPowered,
+      50U,
+  }));
+
+  // Interface Association Descriptor for UAC1 Audio function (8 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      8U,
+      kDescIad,
+      kItfAudioControl,
+      2U,
+      kUsbClassAudio,
+      kSubClassAudioControl,
+      0x00U,
+      0U,
+  }));
+
+  // Standard AC Interface Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescInterface,
+      kItfAudioControl,
+      0U,
+      0U,
+      kUsbClassAudio,
+      kSubClassAudioControl,
+      0x00U,
+      0U,
+  }));
+
+  // Class-Specific AC Interface Header Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescCsInterface,
+      kAcHeader,
+      0x00U,
+      0x01U,
+      LoByte(static_cast<uint16_t>(kCsAcTotalLen)),
+      HiByte(static_cast<uint16_t>(kCsAcTotalLen)),
+      1U,
+      kItfAudioStreaming,
+  }));
+
+  // Input Terminal Descriptor (12 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      12U,
+      kDescCsInterface,
+      kAcInputTerminal,
+      kEntityInputTerminal,
+      LoByte(kTermUsbStreaming),
+      HiByte(kTermUsbStreaming),
+      0U,
+      2U,
+      LoByte(kChannelConfigStereo),
+      HiByte(kChannelConfigStereo),
+      0U,
+      0U,
+  }));
+
+  // Feature Unit Descriptor (13 B): Master Mute only (L/R = 0x0000)
+  out.PushBytes(std::to_array<uint8_t>({
+      13U,
+      kDescCsInterface,
+      kAcFeatureUnit,
+      kEntityFeatureUnit,
+      kEntityInputTerminal,
+      2U,
+      LoByte(kFuControlMute),
+      HiByte(kFuControlMute),
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0U,
+  }));
+
+  // Output Terminal Descriptor (9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescCsInterface,
+      kAcOutputTerminal,
+      kEntityOutputTerminal,
+      LoByte(kTermSpeaker),
+      HiByte(kTermSpeaker),
+      0U,
+      kEntityFeatureUnit,
+      0U,
+  }));
+
+  // Standard AS Interface Descriptor - Alt 0 (Zero Bandwidth, 9 B)
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescInterface,
+      kItfAudioStreaming,
+      kAltZeroBandwidth,
+      0U,
+      kUsbClassAudio,
+      kSubClassAudioStreaming,
+      0x00U,
+      0U,
+  }));
+
+  // AS Alt 1 (24-bit packed, 96/48 kHz; 96 kHz listed first to hint preference)
+  constexpr std::array<uint32_t, 2U> kAlt1SampleRates = {
+      kAudioSampleRate96k,
+      kAudioSampleRate48k,
+  };
+  AppendAsStreamingAlt(out, kAlt24BitPacked, 3U, 24U, kEpOutMaxPacketAlt1,
+                       kAlt1SampleRates);
+
+  // AS Alt 2 (16-bit, 48 kHz)
+  constexpr std::array<uint32_t, 1U> kAlt2SampleRates = {
+      kAudioSampleRate48k,
+  };
+  AppendAsStreamingAlt(out, kAlt16Bit, 2U, 16U, kEpOutMaxPacketAlt2,
+                       kAlt2SampleRates);
+
+  // Vendor-Specific Bulk Interface Descriptor (WebUSB DSP Control, 9 B)
+  // followed by Bulk OUT (7 B) and Bulk IN (7 B) endpoints.
+  out.PushBytes(std::to_array<uint8_t>({
+      9U,
+      kDescInterface,
+      kItfVendorWebUsb,
+      0U,
+      2U,
+      kUsbClassVendor,
+      0x00U,
+      0x00U,
+      4U,
+      7U,
+      kDescEndpoint,
+      kEpOutVendor,
+      kEpAttrBulk,
+      LoByte(kEpVendorMaxPacket),
+      HiByte(kEpVendorMaxPacket),
+      0U,
+      7U,
+      kDescEndpoint,
+      kEpInVendor,
+      kEpAttrBulk,
+      LoByte(kEpVendorMaxPacket),
+      HiByte(kEpVendorMaxPacket),
+      0U,
+  }));
+
+  return out;
+}
+
+template <size_t NameN, size_t DataN>
+[[nodiscard]] consteval auto
+MakeMsOs20Descriptor(std::array<char16_t, NameN> prop_name,
+                     std::array<char16_t, DataN> prop_guid) noexcept {
+  static_assert(NameN >= 2U, "MS OS 2.0 property name must be non-empty");
+  static_assert(DataN >= 2U, "MS OS 2.0 property GUID must be non-empty");
+
+  constexpr uint16_t kSetHeaderLen = 10U;
+  constexpr uint16_t kConfigSubsetHeaderLen = 8U;
+  constexpr uint16_t kFuncSubsetHeaderLen = 8U;
+  constexpr uint16_t kCompatIdDescLen = 20U;
+
+  constexpr uint16_t kDescTypeSetHeader = 0x0000U;
+  constexpr uint16_t kDescTypeConfigSubset = 0x0001U;
+  constexpr uint16_t kDescTypeFuncSubset = 0x0002U;
+  constexpr uint16_t kDescTypeCompatId = 0x0003U;
+  constexpr uint16_t kDescTypeRegProp = 0x0004U;
+  constexpr uint16_t kRegMultiSz = 0x0007U;
+
+  constexpr auto kPropNameBytes = static_cast<uint16_t>(NameN * 2U);
+  // REG_MULTI_SZ requires a double-null terminator; DataN includes one null.
+  constexpr auto kPropDataBytes = static_cast<uint16_t>((DataN + 1U) * 2U);
+  constexpr auto kRegPropLen =
+      static_cast<uint16_t>(8U + kPropNameBytes + 2U + kPropDataBytes);
+  constexpr auto kFuncSubsetLen = static_cast<uint16_t>(
+      kFuncSubsetHeaderLen + kCompatIdDescLen + kRegPropLen);
+  constexpr auto kConfigSubsetLen =
+      static_cast<uint16_t>(kConfigSubsetHeaderLen + kFuncSubsetLen);
+  constexpr auto kTotalLen =
+      static_cast<uint16_t>(kSetHeaderLen + kConfigSubsetLen);
+
+  DescriptorBuilder<kTotalLen> out{};
+
+  // Set header (10 B): length, type 0x0000, Windows 8.1+, total length
+  out.PushU16Le(kSetHeaderLen);
+  out.PushU16Le(kDescTypeSetHeader);
+  out.PushBytes(std::to_array<uint8_t>({0x00U, 0x00U, 0x03U, 0x06U}));
+  out.PushU16Le(kTotalLen);
+
+  // Configuration subset header (8 B): config 0
+  out.PushU16Le(kConfigSubsetHeaderLen);
+  out.PushU16Le(kDescTypeConfigSubset);
+  out.Push(0x00U);
+  out.Push(0x00U);
+  out.PushU16Le(kConfigSubsetLen);
+
+  // Function subset header (8 B): scoped strictly to Interface 2 (Vendor)
+  out.PushU16Le(kFuncSubsetHeaderLen);
+  out.PushU16Le(kDescTypeFuncSubset);
+  out.Push(kItfVendorWebUsb);
+  out.Push(0x00U);
+  out.PushU16Le(kFuncSubsetLen);
+
+  // Compatible ID descriptor (20 B): "WINUSB\0\0" + 8-byte zero sub-ID
+  out.PushU16Le(kCompatIdDescLen);
+  out.PushU16Le(kDescTypeCompatId);
+  out.PushBytes(std::to_array<uint8_t>({
+      'W',
+      'I',
+      'N',
+      'U',
+      'S',
+      'B',
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+      0x00U,
+  }));
+
+  // Registry property descriptor (132 B): DeviceInterfaceGUIDs (REG_MULTI_SZ)
+  out.PushU16Le(kRegPropLen);
+  out.PushU16Le(kDescTypeRegProp);
+  out.PushU16Le(kRegMultiSz);
+  out.PushU16Le(kPropNameBytes);
+  out.PushUtf16Le(prop_name);
+  out.PushU16Le(kPropDataBytes);
+  out.PushUtf16Le(prop_guid);
+  out.PushU16Le(0x0000U);
+
+  return out;
+}
 
 inline constexpr std::array<uint8_t, 18U> kDeviceDescriptor = {
     18U,                   // bLength
@@ -145,249 +517,11 @@ inline constexpr std::array<uint8_t, 18U> kDeviceDescriptor = {
     1U,                    // bNumConfigurations
 };
 
-inline constexpr std::array<uint8_t, kConfigTotalLen> kConfigDescriptor = {
-    // Configuration Descriptor (9 B)
-    9U,
-    kDescConfig,
-    LoByte(static_cast<uint16_t>(kConfigTotalLen)),
-    HiByte(static_cast<uint16_t>(kConfigTotalLen)),
-    kTotalInterfaces,
-    1U,
-    0U,
-    kAttrSelfPowered,
-    50U,
-
-    // Interface Association Descriptor for UAC1 Audio function (8 B)
-    8U,
-    kDescIad,
-    kItfAudioControl,
-    2U,
-    kUsbClassAudio,
-    kSubClassAudioControl,
-    0x00U,
-    0U,
-
-    // Standard AC Interface Descriptor (9 B)
-    9U,
-    kDescInterface,
-    kItfAudioControl,
-    0U,
-    0U,
-    kUsbClassAudio,
-    kSubClassAudioControl,
-    0x00U,
-    0U,
-
-    // Class-Specific AC Interface Header Descriptor (9 B)
-    9U,
-    kDescCsInterface,
-    kAcHeader,
-    0x00U,
-    0x01U,
-    LoByte(static_cast<uint16_t>(kCsAcTotalLen)),
-    HiByte(static_cast<uint16_t>(kCsAcTotalLen)),
-    1U,
-    kItfAudioStreaming,
-
-    // Input Terminal Descriptor (12 B)
-    12U,
-    kDescCsInterface,
-    kAcInputTerminal,
-    kEntityInputTerminal,
-    LoByte(kTermUsbStreaming),
-    HiByte(kTermUsbStreaming),
-    0U,
-    2U,
-    LoByte(kChannelConfigStereo),
-    HiByte(kChannelConfigStereo),
-    0U,
-    0U,
-
-    // Feature Unit Descriptor (13 B): Master Mute only (L/R = 0x0000)
-    13U,
-    kDescCsInterface,
-    kAcFeatureUnit,
-    kEntityFeatureUnit,
-    kEntityInputTerminal,
-    2U,
-    LoByte(kFuControlMute),
-    HiByte(kFuControlMute),
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0U,
-
-    // Output Terminal Descriptor (9 B)
-    9U,
-    kDescCsInterface,
-    kAcOutputTerminal,
-    kEntityOutputTerminal,
-    LoByte(kTermSpeaker),
-    HiByte(kTermSpeaker),
-    0U,
-    kEntityFeatureUnit,
-    0U,
-
-    // Standard AS Interface Descriptor - Alt 0 (Zero Bandwidth, 9 B)
-    9U,
-    kDescInterface,
-    kItfAudioStreaming,
-    kAltZeroBandwidth,
-    0U,
-    kUsbClassAudio,
-    kSubClassAudioStreaming,
-    0x00U,
-    0U,
-
-    // Standard AS Interface Descriptor - Alt 1 (24-bit packed, 96/48 kHz, 9 B)
-    9U,
-    kDescInterface,
-    kItfAudioStreaming,
-    kAlt24BitPacked,
-    2U,
-    kUsbClassAudio,
-    kSubClassAudioStreaming,
-    0x00U,
-    0U,
-    // CS AS General Descriptor (7 B)
-    7U,
-    kDescCsInterface,
-    kAsGeneral,
-    kEntityInputTerminal,
-    1U,
-    LoByte(kPcmFormatTag),
-    HiByte(kPcmFormatTag),
-    // Type I Format Descriptor (14 B): 96 kHz listed first to hint preference
-    14U,
-    kDescCsInterface,
-    kAsFormatType,
-    kFormatTypeI,
-    2U,
-    3U,
-    24U,
-    2U,
-    Byte0(kAudioSampleRate96k),
-    Byte1(kAudioSampleRate96k),
-    Byte2(kAudioSampleRate96k), // tSamFreq[0] = 96000 Hz (0x017700 LE)
-    Byte0(kAudioSampleRate48k),
-    Byte1(kAudioSampleRate48k),
-    Byte2(kAudioSampleRate48k), // tSamFreq[1] = 48000 Hz (0x00BB80 LE)
-    // Standard AS Isochronous Data OUT Endpoint Descriptor (9 B)
-    9U,
-    kDescEndpoint,
-    kEpOutAudio,
-    kEpAttrIsoAsync,
-    LoByte(kEpOutMaxPacketAlt1),
-    HiByte(kEpOutMaxPacketAlt1),
-    1U,
-    0U,
-    kEpInFeedback,
-    // CS AS Isochronous Data Endpoint Descriptor (7 B)
-    7U,
-    kDescCsEndpoint,
-    kCsEpGeneral,
-    kCsEpAttrSampleFreqCtrl,
-    0U,
-    0x00U,
-    0x00U,
-    // Standard AS Isochronous Synch Feedback IN Endpoint Descriptor (9 B)
-    9U,
-    kDescEndpoint,
-    kEpInFeedback,
-    kEpAttrIsoFeedback,
-    kFeedbackPacketSize,
-    0U,
-    1U,
-    kFeedbackRefreshExp,
-    0U,
-
-    // Standard AS Interface Descriptor - Alt 2 (16-bit, 48 kHz, 9 B)
-    9U,
-    kDescInterface,
-    kItfAudioStreaming,
-    kAlt16Bit,
-    2U,
-    kUsbClassAudio,
-    kSubClassAudioStreaming,
-    0x00U,
-    0U,
-    // CS AS General Descriptor (7 B)
-    7U,
-    kDescCsInterface,
-    kAsGeneral,
-    kEntityInputTerminal,
-    1U,
-    LoByte(kPcmFormatTag),
-    HiByte(kPcmFormatTag),
-    // Type I Format Descriptor (11 B)
-    11U,
-    kDescCsInterface,
-    kAsFormatType,
-    kFormatTypeI,
-    2U,
-    2U,
-    16U,
-    1U,
-    Byte0(kAudioSampleRate48k),
-    Byte1(kAudioSampleRate48k),
-    Byte2(kAudioSampleRate48k),
-    // Standard AS Isochronous Data OUT Endpoint Descriptor (9 B)
-    9U,
-    kDescEndpoint,
-    kEpOutAudio,
-    kEpAttrIsoAsync,
-    LoByte(kEpOutMaxPacketAlt2),
-    HiByte(kEpOutMaxPacketAlt2),
-    1U,
-    0U,
-    kEpInFeedback,
-    // CS AS Isochronous Data Endpoint Descriptor (7 B)
-    7U,
-    kDescCsEndpoint,
-    kCsEpGeneral,
-    kCsEpAttrSampleFreqCtrl,
-    0U,
-    0x00U,
-    0x00U,
-    // Standard AS Isochronous Synch Feedback IN Endpoint Descriptor (9 B)
-    9U,
-    kDescEndpoint,
-    kEpInFeedback,
-    kEpAttrIsoFeedback,
-    kFeedbackPacketSize,
-    0U,
-    1U,
-    kFeedbackRefreshExp,
-    0U,
-
-    // Vendor-Specific Bulk Interface Descriptor (WebUSB DSP Control, 9 B)
-    9U,
-    kDescInterface,
-    kItfVendorWebUsb,
-    0U,
-    2U,
-    kUsbClassVendor,
-    0x00U,
-    0x00U,
-    4U,
-    // Bulk OUT Endpoint Descriptor (7 B)
-    7U,
-    kDescEndpoint,
-    kEpOutVendor,
-    kEpAttrBulk,
-    LoByte(kEpVendorMaxPacket),
-    HiByte(kEpVendorMaxPacket),
-    0U,
-    // Bulk IN Endpoint Descriptor (7 B)
-    7U,
-    kDescEndpoint,
-    kEpInVendor,
-    kEpAttrBulk,
-    LoByte(kEpVendorMaxPacket),
-    HiByte(kEpVendorMaxPacket),
-    0U,
-};
+inline constexpr auto kConfigBuilt = MakeConfigDescriptor();
+static_assert(kConfigBuilt.pos == kConfigBuilt.data.size(),
+              "Config descriptor builder byte count mismatch");
+inline constexpr std::array<uint8_t, kConfigTotalLen> kConfigDescriptor =
+    kConfigBuilt.data;
 
 static_assert(kConfigDescriptor.size() == 208U,
               "Config descriptor size mismatch");
@@ -399,7 +533,18 @@ static_assert(kConfigDescriptor[3] ==
                                        0xFFU),
               "Config descriptor wTotalLength MSB mismatch");
 
-inline constexpr uint16_t kMsOs20DescLen = 0x00B2U;
+inline constexpr auto kMsOs20Built = MakeMsOs20Descriptor(
+    std::to_array(u"DeviceInterfaceGUIDs"),
+    std::to_array(u"{975F44D9-0D08-43FD-8B3E-127CA8AFFF9D}"));
+static_assert(kMsOs20Built.pos == kMsOs20Built.data.size(),
+              "MS OS 2.0 descriptor builder byte count mismatch");
+inline constexpr auto kMsOs20Descriptor = kMsOs20Built.data;
+inline constexpr auto kMsOs20DescLen =
+    static_cast<uint16_t>(kMsOs20Descriptor.size());
+
+static_assert(kMsOs20Descriptor.size() == 0xB2U,
+              "MS OS 2.0 descriptor must be 0xB2 (178) bytes");
+
 inline constexpr uint16_t kBosTotalLen = 5U + 24U + 28U;
 
 inline constexpr std::array<uint8_t, kBosTotalLen> kBosDescriptor = {
@@ -470,199 +615,6 @@ inline constexpr std::array<uint8_t, kBosTotalLen> kBosDescriptor = {
 };
 
 static_assert(kBosDescriptor.size() == 57U, "BOS descriptor must be 57 B");
-
-inline constexpr std::array<uint8_t, kMsOs20DescLen> kMsOs20Descriptor = {
-    // Set header (10 B): length, type 0x0000, Windows 8.1+, total length
-    0x0AU,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x03U,
-    0x06U,
-    LoByte(kMsOs20DescLen),
-    HiByte(kMsOs20DescLen),
-
-    // Configuration subset header (8 B): config 0
-    0x08U,
-    0x00U,
-    0x01U,
-    0x00U,
-    0x00U,
-    0x00U,
-    LoByte(kMsOs20DescLen - 0x0AU),
-    HiByte(kMsOs20DescLen - 0x0AU),
-
-    // Function subset header (8 B): scoped strictly to Interface 2 (Vendor)
-    0x08U,
-    0x00U,
-    0x02U,
-    0x00U,
-    kItfVendorWebUsb,
-    0x00U,
-    LoByte(kMsOs20DescLen - 0x12U),
-    HiByte(kMsOs20DescLen - 0x12U),
-
-    // Compatible ID descriptor (20 B): "WINUSB\0\0"
-    0x14U,
-    0x00U,
-    0x03U,
-    0x00U,
-    'W',
-    'I',
-    'N',
-    'U',
-    'S',
-    'B',
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-
-    // Registry property descriptor (132 B): DeviceInterfaceGUIDs (REG_MULTI_SZ)
-    LoByte(kMsOs20DescLen - 0x2EU),
-    HiByte(kMsOs20DescLen - 0x2EU),
-    0x04U,
-    0x00U,
-    0x07U,
-    0x00U,
-    0x2AU,
-    0x00U,
-    'D',
-    0x00U,
-    'e',
-    0x00U,
-    'v',
-    0x00U,
-    'i',
-    0x00U,
-    'c',
-    0x00U,
-    'e',
-    0x00U,
-    'I',
-    0x00U,
-    'n',
-    0x00U,
-    't',
-    0x00U,
-    'e',
-    0x00U,
-    'r',
-    0x00U,
-    'f',
-    0x00U,
-    'a',
-    0x00U,
-    'c',
-    0x00U,
-    'e',
-    0x00U,
-    'G',
-    0x00U,
-    'U',
-    0x00U,
-    'I',
-    0x00U,
-    'D',
-    0x00U,
-    's',
-    0x00U,
-    0x00U,
-    0x00U,
-    0x50U,
-    0x00U,
-    '{',
-    0x00U,
-    '9',
-    0x00U,
-    '7',
-    0x00U,
-    '5',
-    0x00U,
-    'F',
-    0x00U,
-    '4',
-    0x00U,
-    '4',
-    0x00U,
-    'D',
-    0x00U,
-    '9',
-    0x00U,
-    '-',
-    0x00U,
-    '0',
-    0x00U,
-    'D',
-    0x00U,
-    '0',
-    0x00U,
-    '8',
-    0x00U,
-    '-',
-    0x00U,
-    '4',
-    0x00U,
-    '3',
-    0x00U,
-    'F',
-    0x00U,
-    'D',
-    0x00U,
-    '-',
-    0x00U,
-    '8',
-    0x00U,
-    'B',
-    0x00U,
-    '3',
-    0x00U,
-    'E',
-    0x00U,
-    '-',
-    0x00U,
-    '1',
-    0x00U,
-    '2',
-    0x00U,
-    '7',
-    0x00U,
-    'C',
-    0x00U,
-    'A',
-    0x00U,
-    '8',
-    0x00U,
-    'A',
-    0x00U,
-    'F',
-    0x00U,
-    'F',
-    0x00U,
-    'F',
-    0x00U,
-    '9',
-    0x00U,
-    'D',
-    0x00U,
-    '}',
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-    0x00U,
-};
-
-static_assert(kMsOs20Descriptor.size() == 0xB2U,
-              "MS OS 2.0 descriptor must be 0xB2 (178) bytes");
 
 inline constexpr std::array<uint16_t, 2U> kStringLangId = {
     MakeStringHeader(1U),

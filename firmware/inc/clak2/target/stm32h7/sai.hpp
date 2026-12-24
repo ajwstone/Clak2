@@ -59,6 +59,10 @@ public:
   /// @brief Clears all SAI2_Block_A status flags via `CLRFR`.
   void ClearErrorFlags() noexcept;
 
+  /// @brief Masks `OVRUDRIE` and `WCKCFGIE` until the next
+  /// `ConfigureMasterTx()` call to prevent ISR storms before recovery.
+  void DisableErrorInterrupts() noexcept;
+
 private:
   bool clock_initialized_{false};
   bool enabled_{false};

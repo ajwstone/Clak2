@@ -347,11 +347,13 @@ TEST_F(AudioCallbacksTest, SetInterfaceDispatchesStartStopAndRejectsInvalid) {
   EXPECT_EQ(GetCurrentAltSetting(), kAltZeroBandwidth);
   EXPECT_EQ(rec.start_count, 2U);
 
-  // CloseEndpoint resets alt to 0 and triggers stop.
+  // CloseEndpoint resets alt to 0, triggers stop, and preserves rate.
+  EXPECT_TRUE(HandleSetSampleRate(48'000U));
   EXPECT_TRUE(HandleSetInterface(kItfAudioStreaming, kAlt24BitPacked));
   EXPECT_FALSE(HandleCloseEndpoint(kItfAudioControl));
   EXPECT_TRUE(HandleCloseEndpoint(kItfAudioStreaming));
   EXPECT_EQ(GetCurrentAltSetting(), kAltZeroBandwidth);
+  EXPECT_EQ(HandleGetSampleRate(), 48'000U);
   EXPECT_EQ(rec.stop_count, 2U);
 }
 

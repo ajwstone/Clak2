@@ -21,8 +21,8 @@ parallel = globals()["parallel"]
 agent = globals()["agent"]
 log = globals()["log"]
 
-READABILITY_RUBRIC_PREFIX = """You are a stateless Goldfish C++23 embedded firmware readability auditor on CLAK2 (STM32H7B0VBT6 bare-metal UAC1 DAC @ 122.88 MHz VOS2).
-Assume `cd firmware && ./scripts/verify_compliance.sh` (8/8 gates) already passes. Do NOT report formatting, clang-tidy, or speculative micro-optimizations.
+READABILITY_RUBRIC_PREFIX = """You are a stateless Goldfish C++23 embedded firmware readability auditor on CLAK2 (STM32H7B0VBT6 bare-metal composite UAC1+WebUSB DAC @ 122.88 MHz VOS2).
+Assume `cd firmware && ./scripts/verify_compliance.sh` (9/9 gates) already passes. Do NOT report formatting, clang-tidy, or speculative micro-optimizations.
 
 Your sole mission is finding high-ROI **human comprehension & maintainability** improvements in the assigned files:
 1. Mixed responsibilities or loose file-scope `g_*` globals that belong in one cohesive class.
@@ -54,6 +54,7 @@ HOTSPOT_SHARDS = {
             "firmware/src/target/stm32h7/adc.cpp",
             "firmware/src/target/stm32h7/lpuart.cpp",
             "firmware/src/target/stm32h7/usb.cpp",
+            "firmware/src/target/stm32h7/flash_nvm.cpp",
         ],
     },
     2: {
@@ -65,14 +66,23 @@ HOTSPOT_SHARDS = {
             "firmware/inc/clak2/pwr/status_led.hpp",
             "firmware/inc/clak2/svc/volume_controller.hpp",
             "firmware/inc/clak2/svc/telemetry.hpp",
+            "firmware/inc/clak2/svc/dsp_codec.hpp",
+            "firmware/inc/clak2/svc/dsp_command.hpp",
+            "firmware/inc/clak2/svc/webusb_protocol.hpp",
+            "firmware/inc/clak2/svc/preset_nvm_store.hpp",
         ],
     },
     3: {
         "role": "Readability Shard 3: DSP, USB & App Coordination",
         "files": [
             "firmware/inc/clak2/dsp/sample_conversion.hpp",
+            "firmware/inc/clak2/dsp/dsp_chain.hpp",
+            "firmware/inc/clak2/dsp/bs2b_crossfeed.hpp",
+            "firmware/inc/clak2/dsp/soft_clipper.hpp",
+            "firmware/inc/clak2/dsp/svf_eq.hpp",
             "firmware/inc/clak2/dsp/simple_dsp_pipeline.hpp",
             "firmware/src/dsp/simple_dsp_pipeline.cpp",
+            "firmware/inc/clak2/usb/vendor_bulk_driver.hpp",
             "firmware/src/usb/audio_callbacks.cpp",
             "firmware/src/usb/audio_source.cpp",
             "firmware/src/usb/usb_descriptors.cpp",

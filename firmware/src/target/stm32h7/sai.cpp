@@ -201,4 +201,13 @@ void Stm32H7Sai2Tx::ClearErrorFlags() noexcept {
   }
 }
 
+void Stm32H7Sai2Tx::DisableErrorInterrupts() noexcept {
+  if constexpr (kIsArmTarget) {
+#if CLAK2_ARM_TARGET
+    const uint32_t imr = SAI2_Block_A->IMR;
+    SAI2_Block_A->IMR = imr & ~(SAI_xIMR_OVRUDRIE | SAI_xIMR_WCKCFGIE);
+#endif
+  }
+}
+
 } // namespace clak2::target::stm32h7

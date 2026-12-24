@@ -33,6 +33,7 @@
 #include "clak2/pwr/power.hpp"
 #include "clak2/pwr/power_fsm.hpp"
 #include "clak2/pwr/status_led.hpp"
+#include "clak2/svc/dsp_codec.hpp"
 #include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/preset_nvm_store.hpp"
 #include "clak2/svc/telemetry.hpp"
@@ -104,14 +105,6 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
                                      clak2::dsp::Bs2bCrossfeed,
                                      clak2::dsp::SoftClipper>::kStageCount ==
                 4U);
-  static_assert(clak2::dsp::DspStage<clak2::dsp::DcBlocker>);
-  static_assert(clak2::dsp::DspStage<clak2::dsp::SvfEq<>>);
-  static_assert(clak2::dsp::DspStage<clak2::dsp::Bs2bCrossfeed>);
-  static_assert(clak2::dsp::DspStage<clak2::dsp::SoftClipper>);
-  static_assert(clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::SvfEq<>,
-                                     clak2::dsp::Bs2bCrossfeed,
-                                     clak2::dsp::SoftClipper>::kStageCount ==
-                4U);
   EXPECT_EQ(clak2::drv::DbToPcm5122Register(0.0f), clak2::drv::kVolumeUnityReg);
   EXPECT_EQ(clak2::usb::kAlt24BitPacked, 1U);
   EXPECT_EQ(clak2::usb::AudioSystemHooks{}.context, nullptr);
@@ -126,6 +119,7 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
   static_assert(
       clak2::pal::FlashNvmDriver<clak2::target::stm32h7::Stm32H7FlashNvm>);
   EXPECT_EQ(clak2::svc::kNvmSlotsPerSector, 64U);
+  EXPECT_EQ(clak2::svc::kDspConfigWireBytes, 88U);
   EXPECT_EQ(clak2::svc::kWebUsbProtoVer, 1U);
   clak2::dsp::DspConfig cmd_cfg{};
   EXPECT_EQ(clak2::svc::ApplyDspCommandByte('?', cmd_cfg),

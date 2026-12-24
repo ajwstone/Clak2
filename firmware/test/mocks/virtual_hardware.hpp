@@ -60,6 +60,7 @@ struct VirtualBoardState {
   uint32_t xsmt_mute_events{0U};
   uint32_t emergency_shutdown_calls{0U};
   uint32_t sai_error_clears{0U};
+  uint32_t sai_error_irqs_disabled{0U};
   uint16_t led_brightness{0U};
   std::vector<std::string> call_log{};
 
@@ -321,6 +322,8 @@ public:
   [[nodiscard]] bool IsEnabled() const noexcept { return state_.sai_enabled; }
 
   void ClearErrorFlags() noexcept { ++state_.sai_error_clears; }
+
+  void DisableErrorInterrupts() noexcept { ++state_.sai_error_irqs_disabled; }
 
   bool clock_initialized{true};
   std::optional<pal::SaiError> inject_config_error{};

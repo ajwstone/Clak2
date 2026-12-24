@@ -48,6 +48,7 @@ concept SaiTxPeripheral =
       { sai.Disable() } noexcept -> std::same_as<void>;
       { csai.IsEnabled() } noexcept -> std::same_as<bool>;
       { sai.ClearErrorFlags() } noexcept -> std::same_as<void>;
+      { sai.DisableErrorInterrupts() } noexcept -> std::same_as<void>;
     };
 
 /// @brief Coordinates SAI Master TX startup/teardown and half/full circular DMA
@@ -126,16 +127,20 @@ public:
     heartbeat_.fetch_add(1U, std::memory_order_relaxed);
   }
 
-  /// @brief Clears SAI error flags and records DMA error count.
+  /// @brief Masks SAI error IRQs, clears SAI error flags, and records DMA
+  /// error count.
   void HandleDmaError(DmaErrorFlags flags) noexcept {
-    sai_.ClearErrorFlags();
     if (HasAnyError(flags)) {
+      sai_.DisableErrorInterrupts();
       dma_error_count_.fetch_add(1U, std::memory_order_relaxed);
     }
+    sai_.ClearErrorFlags();
   }
 
-  /// @brief Clears SAI error flags and increments the SAI error counter.
+  /// @brief Masks SAI error IRQs, clears SAI error flags, and increments the
+  /// SAI error counter.
   void HandleSaiError() noexcept {
+    sai_.DisableErrorInterrupts();
     sai_.ClearErrorFlags();
     sai_error_count_.fetch_add(1U, std::memory_order_relaxed);
   }

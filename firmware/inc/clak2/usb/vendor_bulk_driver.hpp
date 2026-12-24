@@ -4,12 +4,10 @@
 #include <cstdint>
 #include <span>
 
-#include "clak2/pal/nvic.hpp"
 #include "clak2/pal/vendor_bulk.hpp"
 #include "clak2/platform.hpp"
 
 #if CLAK2_ARM_TARGET
-#include "clak2/target/stm32h7/nvic.hpp"
 #include "tusb.h"
 #endif
 
@@ -18,9 +16,9 @@
 
 namespace clak2::usb {
 
-/// @brief Non-blocking TinyUSB vendor bulk adapter serialized against
-/// DMA1_Stream1 (Prio 2) under BASEPRI = 0x20 while keeping OTG_HS_IRQn (Prio
-/// 1) and COMP_IRQn (Prio 0) unmasked.
+/// @brief Non-blocking TinyUSB vendor bulk adapter.
+/// DMA1_Stream1_IRQHandler never touches EP2 or tud_vendor_* state, so no
+/// BASEPRI=0x20 lock is required here.
 class TinyUsbVendorBulkDriver {
 public:
   constexpr TinyUsbVendorBulkDriver() noexcept = default;
@@ -32,7 +30,6 @@ public:
 
   [[nodiscard]] bool IsMounted() const noexcept {
 #if CLAK2_ARM_TARGET
-    const pal::ScopedSaiDmaBasepriLock<target::stm32h7::Stm32H7Nvic> lock{};
     return tud_vendor_mounted();
 #else
     return false;
@@ -44,7 +41,6 @@ public:
     if (dst.empty()) {
       return 0U;
     }
-    const pal::ScopedSaiDmaBasepriLock<target::stm32h7::Stm32H7Nvic> lock{};
     return static_cast<size_t>(
         tud_vendor_read(dst.data(), static_cast<uint32_t>(dst.size())));
 #else
@@ -58,7 +54,6 @@ public:
     if (src.empty()) {
       return 0U;
     }
-    const pal::ScopedSaiDmaBasepriLock<target::stm32h7::Stm32H7Nvic> lock{};
     return static_cast<size_t>(
         tud_vendor_write(src.data(), static_cast<uint32_t>(src.size())));
 #else
@@ -69,7 +64,6 @@ public:
 
   void Flush() noexcept {
 #if CLAK2_ARM_TARGET
-    const pal::ScopedSaiDmaBasepriLock<target::stm32h7::Stm32H7Nvic> lock{};
     (void)tud_vendor_write_flush();
 #endif
   }

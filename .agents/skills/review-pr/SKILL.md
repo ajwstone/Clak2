@@ -5,7 +5,7 @@ description: Execute the 5-Layer CLAK2 Embedded Software Review Standard and con
 
 # Authoritative 5-Layer Embedded Software Review Workflow (CLAK2)
 
-Execute the Five-Layer Embedded Verification Standard (`firmware/docs/embedded_software_review_standard.md`) by pairing **8-gate deterministic CLI enforcement (Tier 0)** with a cache-friendly **3-Shard Read-Only (`model="flash"`) Audit Swarm (Tier 1)** and **Two-Gate Convergence Synthesis (Tier 2)**.
+Execute the Five-Layer Embedded Verification Standard (`firmware/docs/embedded_software_review_standard.md`) by pairing **9-gate deterministic CLI enforcement (Tier 0)** with a cache-friendly **3-Shard Read-Only (`model="flash"`) Audit Swarm (Tier 1)** and **Two-Gate Convergence Synthesis (Tier 2)**.
 
 > **Model & Tooling Policy**:
 > - **Coordinator**: Runs Tier 0 CLI gates once upfront, dispatches Tier 1 via `run_workflow` ([run_review_pr.py](./scripts/run_review_pr.py)), and performs Tier 2 live-source verification and ABCDEQ synthesis.
@@ -16,7 +16,7 @@ Execute the Five-Layer Embedded Verification Standard (`firmware/docs/embedded_s
 
 ## Tier 0 — Deterministic CLI Gates ("Never Find the Same Bug Twice with an LLM")
 
-Run `cd firmware && ./scripts/verify_compliance.sh` **once in the coordinator** before launching any review agents. If any of the 8 gates fail (Zero Heap, Single-Precision FPU, Math Flags, `clang-format`, Host + ASan/UBSan tests, Modernization Scanner + host/ARM `clang-tidy`, ARM Full LTO Release build, Layer 2 ELF codegen/placement & `.stack_sizes` worst-case stack depth via `verify_elf.py`), fix the deterministic failure immediately before spawning LLM review shards.
+Run `cd firmware && ./scripts/verify_compliance.sh` **once in the coordinator** before launching any review agents. If any of the 9 gates fail (Zero Heap, Single-Precision FPU, Math Flags, `clang-format`, Host + ASan/UBSan tests, Modernization Scanner + host/ARM `clang-tidy`, ARM Full LTO Release build, Layer 2 ELF codegen/placement & `.stack_sizes` worst-case stack depth via `verify_elf.py`, Host Test Coverage via `check_coverage.py`), fix the deterministic failure immediately before spawning LLM review shards.
 
 ---
 
@@ -35,9 +35,9 @@ run_workflow(
 
 | Shard | Model / Type | Scope & Vendor Cross-Check |
 | :--- | :--- | :--- |
-| **Shard 1** | `model="flash"` (`research`) | Silicon target (`firmware/src/main.cpp`, `firmware/linker/stm32h7b0.ld`, `pal/`, `bsp/`, `target/stm32h7/`, `test/{pal,hw,mocks}/`) vs. `firmware/ext/stm32h7xx-hal-driver`, `firmware/ext/cmsis-device-h7`, `.agents/skills/clak2-hardware-register-audit/SKILL.md`, and `query_hardware_docs.py`. |
-| **Shard 2** | `model="flash"` (`research`) | External drivers, Power FSM, LED & services (`drv/`, `pwr/`, `svc/`, `test/{drv,pwr,svc}/`): `PCM5122` `SPI2` contracts, `PowerState` CAS & `< 1 us` `COMP_IRQHandler`, USB suspend standby, volume hysteresis, non-blocking `LPUART1` telemetry, and Layer 5 fault injection. |
-| **Shard 3** | `model="flash"` (`research`) | DSP, USB middleware & app orchestration (`dsp/`, `usb/`, `app/`, `test/{dsp,usb,app,support}/`, `docs/architecture_map.md` §3) vs. `firmware/ext/tinyusb/src/{device/usbd.c,class/audio/audio_device.c,portable/synopsys/dwc2/dcd_dwc2.c}`. |
+| **Shard 1** | `model="flash"` (`research`) | Silicon target (`firmware/src/main.cpp`, `firmware/linker/stm32h7b0.ld`, `pal/`, `bsp/`, `target/stm32h7/` incl. `flash_nvm.{hpp,cpp}`, `ConfigureMpu8Regions()` 8-region MPU, `AXISRAM_RO`/`DTCM_RO`/`NVM_FLASH`, `LPUART1` TX+RX, `ADC_VER_V5_3` `/2`, `test/{pal,hw,mocks}/`) vs. `firmware/ext/stm32h7xx-hal-driver`, `firmware/ext/cmsis-device-h7`, `.agents/skills/clak2-hardware-register-audit/SKILL.md`, and `query_hardware_docs.py`. |
+| **Shard 2** | `model="flash"` (`research`) | External drivers, Power FSM, LED & services (`drv/`, `pwr/`, `svc/`, `test/{drv,pwr,svc}/`): `PCM5122` `SPI2` contracts, `PowerState` CAS & `< 1 us` `COMP_IRQHandler`, USB suspend standby, volume hysteresis, non-blocking `LPUART1` telemetry & `DspCommandProcessor`, `WebUsbDspService`, `dsp_codec.hpp`, `PresetNvmStore` (2-sector ping-pong, CRC-32, dedup, `2 s` cooldown), and Layer 5 fault injection. |
+| **Shard 3** | `model="flash"` (`research`) | DSP, USB middleware & app orchestration (`dsp/`, `usb/`, `app/`, `test/{dsp,usb,app,support}/`, `docs/architecture_map.md` §3): 4-stage `DspChain` (`DcBlocker`, `SvfEq<10>`, `Bs2bCrossfeed`, `SoftClipper`) + 2-slot `coeff_slots_`, composite UAC1+IAD+Vendor Bulk (`208 B` config, `57 B` BOS, `178 B` MS OS 2.0), `TinyUsbVendorBulkDriver` vs. `firmware/ext/tinyusb/src/{device/usbd.c,class/audio/audio_device.c,class/vendor/vendor_device.c,portable/synopsys/dwc2/dcd_dwc2.c}`. |
 
 ---
 

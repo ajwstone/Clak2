@@ -78,6 +78,9 @@ public:
     if (!profile_opt.has_value()) {
       return false;
     }
+    if (stream_fault_stalled_) {
+      return false;
+    }
     if (!IsRailsOperational(power_fsm.GetState())) {
       return false;
     }
@@ -102,7 +105,6 @@ public:
       last_heartbeat_time_ms_ = timer_.GetTickMs();
       last_recovery_time_ms_ = timer_.GetTickMs();
       recovery_attempts_ = 0U;
-      stream_fault_stalled_ = false;
     }
 
     const pal::SaiAudioConfig sai_cfg{

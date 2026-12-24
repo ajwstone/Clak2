@@ -88,7 +88,7 @@ CLAK2_NO_LOOP_BUILTIN void PaintStackWords(uint32_t *dst,
   }
 }
 
-void ConfigureMpu5Regions() noexcept {
+void ConfigureMpu8Regions() noexcept {
   __DMB();
   ARM_MPU_Disable();
 
@@ -231,8 +231,8 @@ void clak2_boot_init() noexcept {
   __DSB();
   __ISB();
 
-  // 6. Configure 5-region MPU STRICTLY BEFORE enabling I-Cache and D-Cache.
-  ConfigureMpu5Regions();
+  // 6. Configure 8-region MPU STRICTLY BEFORE enabling I-Cache and D-Cache.
+  ConfigureMpu8Regions();
   const uint32_t shcsr = SCB->SHCSR;
   SCB->SHCSR = shcsr | SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_USGFAULTENA_Msk;
   __DSB();

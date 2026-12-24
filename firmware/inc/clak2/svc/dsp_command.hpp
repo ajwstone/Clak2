@@ -12,6 +12,7 @@
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/uart.hpp"
 #include "clak2/platform.hpp"
+#include "clak2/svc/dsp_codec.hpp"
 
 /// @file dsp_command.hpp
 /// @brief Zero-heap superloop LPUART1 RX command handler for live glitch-free
@@ -193,7 +194,7 @@ ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
   if (detail::StartsWith2(data, len, 'E', 'P')) {
     int32_t tenths_db = 0;
     if (!detail::ParseInt32Field(data + 2U, len - 2U, tenths_db) ||
-        tenths_db < -240 || tenths_db > 60) {
+        tenths_db < kMinEqPreampTenthsDb || tenths_db > kMaxEqPreampTenthsDb) {
       return DspCommandAction::kNone;
     }
     config.eq.preamp_db = static_cast<float>(tenths_db) * 0.1f;
@@ -215,8 +216,10 @@ ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
       return DspCommandAction::kNone;
     }
     if (idx < 0 || std::cmp_greater_equal(idx, dsp::kMaxSvfEqBands) ||
-        type < 0 || type > 5 || freq_hz < 10 || freq_hz > 45000 ||
-        q_x100 < 10 || q_x100 > 2000 || gain_x10 < -240 || gain_x10 > 240) {
+        type < 0 || std::cmp_greater(type, kMaxSvfFilterType) ||
+        freq_hz < kMinEqFreqHz || freq_hz > kMaxEqFreqHz ||
+        q_x100 < kMinEqQx100 || q_x100 > kMaxEqQx100 ||
+        gain_x10 < kMinEqGainTenthsDb || gain_x10 > kMaxEqGainTenthsDb) {
       return DspCommandAction::kNone;
     }
     config.eq.bands[static_cast<size_t>(idx)] = dsp::SvfBandParams{
@@ -228,27 +231,6 @@ ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
     return DspCommandAction::kConfigChanged;
   }
   return DspCommandAction::kNone;
-}
-
-/// @brief Maps BS2B crossfeed params to a compact preset code (0..4, 5=custom).
-[[nodiscard]] constexpr uint8_t
-CrossfeedPresetCode(const dsp::Bs2bParams &cf) noexcept {
-  if (!cf.enabled) {
-    return 0U;
-  }
-  if (cf == dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kDefault)) {
-    return 1U;
-  }
-  if (cf == dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kCMoy)) {
-    return 2U;
-  }
-  if (cf == dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kJMeier)) {
-    return 3U;
-  }
-  if (cf == dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kSpeakerItd)) {
-    return 4U;
-  }
-  return 5U;
 }
 
 /// @brief Counts configured non-bypass EQ bands.

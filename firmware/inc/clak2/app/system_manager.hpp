@@ -120,7 +120,8 @@ public:
            usb::GetCurrentAltSetting() != usb::kAltZeroBandwidth)) {
         usb::HandleUnmount();
       }
-      if (std::exchange(pending_.stop, false)) {
+      if (std::exchange(pending_.stop, false) ||
+          (pending_.start && audio_.IsStreaming())) {
         audio_.StopStream(power_fsm_);
       }
     }
@@ -248,7 +249,6 @@ private:
         dac_.IsInitialized() && IsRailsOperational(power_fsm_.GetState());
     const bool do_mute = std::exchange(pending_.mute_update, false);
     const bool mute_val = pending_.mute_value;
-    const bool do_stop = std::exchange(pending_.stop, false);
     const bool do_suspend = std::exchange(pending_.suspend, false);
     const bool do_resume = std::exchange(pending_.resume, false);
 
@@ -264,9 +264,6 @@ private:
       start_rate = pending_.rate_hz;
     }
 
-    if (do_stop) {
-      audio_.StopStream(power_fsm_);
-    }
     if (do_suspend && !power_fsm_.IsFaulted()) {
       if (audio_.IsStreaming()) {
         audio_.StopStream(power_fsm_);
@@ -335,6 +332,7 @@ private:
 
   static void HandleUsbUnmountHook(void *ctx) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
+    self->pending_.resume = false;
     self->pending_.start = false;
     self->pending_.stop = true;
   }

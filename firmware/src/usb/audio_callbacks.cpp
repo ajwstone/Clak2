@@ -27,10 +27,12 @@ struct AudioCallbackState {
     host_muted = false;
   }
 
-  void
-  ResetToZeroBandwidth(void (*bus_hook)(void *) noexcept = nullptr) noexcept {
+  void ResetToZeroBandwidth(void (*bus_hook)(void *) noexcept = nullptr,
+                            bool reset_rate = true) noexcept {
     current_alt = kAltZeroBandwidth;
-    current_sample_rate_hz = kAudioSampleRate96k;
+    if (reset_rate) {
+      current_sample_rate_hz = kAudioSampleRate96k;
+    }
     if (bus_hook != nullptr) {
       bus_hook(hooks.context);
     }
@@ -84,7 +86,9 @@ bool HandleCloseEndpoint(uint8_t itf) noexcept {
   if (itf != kItfAudioStreaming) {
     return false;
   }
-  g_state.ResetToZeroBandwidth();
+  // Preserve current_sample_rate_hz across same-alt re-open; rate resets only
+  // on explicit Alt 0, mount, or unmount.
+  g_state.ResetToZeroBandwidth(nullptr, false);
   return true;
 }
 

@@ -2,17 +2,15 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
-#include "clak2/dsp/bs2b_crossfeed.hpp"
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/vendor_bulk.hpp"
 #include "clak2/platform.hpp"
-#include "clak2/svc/dsp_command.hpp"
+#include "clak2/svc/dsp_codec.hpp"
 
 /// @file webusb_protocol.hpp
 /// @brief Zero-heap binary framed WebUSB vendor bulk DSP control protocol.
@@ -32,9 +30,9 @@ static_assert(kWebUsbHeaderBytes + kWebUsbMaxPayloadBytes + kWebUsbCrcBytes <=
               "WebUSB frame buffer must hold max header + payload + CRC32");
 
 inline constexpr size_t kWebUsbInfoPayloadBytes = 44U;
-inline constexpr size_t kWebUsbDspConfigBytes = 88U;
-inline constexpr size_t kWebUsbEqBandBytes = 8U;
-inline constexpr size_t kWebUsbGlobalBytes = 6U;
+inline constexpr size_t kWebUsbDspConfigBytes = kDspConfigWireBytes;
+inline constexpr size_t kWebUsbEqBandBytes = kEqBandWireBytes;
+inline constexpr size_t kWebUsbGlobalBytes = kGlobalWireBytes;
 inline constexpr size_t kWebUsbNvmSaveRspBytes = 9U;
 
 inline constexpr uint8_t kWebUsbFwMajor = 2U;
@@ -93,140 +91,23 @@ struct WebUsbInfoSnapshot {
   uint32_t nvm_erases{0U};
 };
 
-/// @brief Computes standard IEEE 802.3 CRC-32 (poly 0xEDB88320) with zero LUT.
-[[nodiscard]] constexpr uint32_t
-ComputeCrc32(std::span<const uint8_t> data) noexcept {
-  uint32_t crc = 0xFFFFFFFFUL;
-  for (const uint8_t byte : data) {
-    crc ^= static_cast<uint32_t>(byte);
-    for (uint8_t bit = 0U; bit < 8U; ++bit) {
-      const uint32_t mask = 0U - (crc & 1UL);
-      crc = (crc >> 1U) ^ (0xEDB88320UL & mask);
-    }
-  }
-  return ~crc;
-}
-
 namespace webusb_detail {
 
-[[nodiscard]] constexpr uint16_t ReadLeU16(std::span<const uint8_t> buf,
-                                           size_t off) noexcept {
-  return static_cast<uint16_t>(
-      static_cast<uint16_t>(buf[off]) |
-      static_cast<uint16_t>(static_cast<uint16_t>(buf[off + 1U]) << 8U));
-}
-
-[[nodiscard]] constexpr int16_t ReadLeI16(std::span<const uint8_t> buf,
-                                          size_t off) noexcept {
-  return static_cast<int16_t>(ReadLeU16(buf, off));
-}
-
-[[nodiscard]] constexpr uint32_t ReadLeU32(std::span<const uint8_t> buf,
-                                           size_t off) noexcept {
-  return static_cast<uint32_t>(buf[off]) |
-         (static_cast<uint32_t>(buf[off + 1U]) << 8U) |
-         (static_cast<uint32_t>(buf[off + 2U]) << 16U) |
-         (static_cast<uint32_t>(buf[off + 3U]) << 24U);
-}
-
-constexpr void WriteLeU16(std::span<uint8_t> buf, size_t off,
-                          uint16_t val) noexcept {
-  buf[off] = static_cast<uint8_t>(val & 0xFFU);
-  buf[off + 1U] = static_cast<uint8_t>((val >> 8U) & 0xFFU);
-}
-
-constexpr void WriteLeI16(std::span<uint8_t> buf, size_t off,
-                          int16_t val) noexcept {
-  WriteLeU16(buf, off, static_cast<uint16_t>(val));
-}
-
-constexpr void WriteLeU32(std::span<uint8_t> buf, size_t off,
-                          uint32_t val) noexcept {
-  buf[off] = static_cast<uint8_t>(val & 0xFFU);
-  buf[off + 1U] = static_cast<uint8_t>((val >> 8U) & 0xFFU);
-  buf[off + 2U] = static_cast<uint8_t>((val >> 16U) & 0xFFU);
-  buf[off + 3U] = static_cast<uint8_t>((val >> 24U) & 0xFFU);
-}
-
-[[nodiscard]] inline uint16_t ClampRoundToU16(float value, int32_t lo,
-                                              int32_t hi) noexcept {
-  const auto rounded = static_cast<int32_t>(std::lroundf(value));
-  return static_cast<uint16_t>(std::clamp(rounded, lo, hi));
-}
-
-[[nodiscard]] inline int16_t ClampRoundToI16(float value, int32_t lo,
-                                             int32_t hi) noexcept {
-  const auto rounded = static_cast<int32_t>(std::lroundf(value));
-  return static_cast<int16_t>(std::clamp(rounded, lo, hi));
-}
-
-inline void EncodeEqBand(const dsp::SvfBandParams &band,
-                         std::span<uint8_t> out) noexcept {
-  const auto raw_type = static_cast<uint8_t>(band.type);
-  out[0] = (raw_type <= 5U) ? raw_type : 0U;
-  out[1] = 0U;
-  WriteLeU16(out, 2U, ClampRoundToU16(band.freq_hz, 10, 22000));
-  WriteLeU16(out, 4U, ClampRoundToU16(band.q * 100.0f, 10, 2000));
-  WriteLeI16(out, 6U, ClampRoundToI16(band.gain_db * 10.0f, -240, 240));
-}
-
-inline void DecodeEqBandClamped(std::span<const uint8_t> in,
-                                dsp::SvfBandParams &band) noexcept {
-  const uint8_t raw_type = std::min<uint8_t>(in[0], 5U);
-  const auto freq_hz = std::clamp<int32_t>(ReadLeU16(in, 2U), 10, 22000);
-  const auto q_x100 = std::clamp<int32_t>(ReadLeU16(in, 4U), 10, 2000);
-  const auto gain_x10 = std::clamp<int32_t>(ReadLeI16(in, 6U), -240, 240);
-  band = dsp::SvfBandParams{
-      .type = static_cast<dsp::SvfFilterType>(raw_type),
-      .freq_hz = static_cast<float>(freq_hz),
-      .q = static_cast<float>(q_x100) * 0.01f,
-      .gain_db = static_cast<float>(gain_x10) * 0.1f,
-  };
-}
-
-inline void EncodeGlobals(const dsp::DspConfig &cfg,
-                          std::span<uint8_t> out) noexcept {
-  const uint8_t cf = CrossfeedPresetCode(cfg.crossfeed);
-  out[0] = (cf <= 4U) ? cf : 0U;
-  out[1] = cfg.soft_clipper.enabled ? 1U : 0U;
-  out[2] = cfg.eq.enabled ? 1U : 0U;
-  out[3] = 0U;
-  WriteLeI16(out, 4U, ClampRoundToI16(cfg.eq.preamp_db * 10.0f, -240, 60));
-}
-
-inline void ApplyCrossfeedCode(uint8_t code, dsp::Bs2bParams &cf) noexcept {
-  const uint8_t clamped = std::min<uint8_t>(code, 4U);
-  cf = dsp::MakeBs2bPreset(static_cast<dsp::CrossfeedPreset>(clamped));
-}
-
-inline void EncodeDspConfig(const dsp::DspConfig &cfg,
-                            std::span<uint8_t> out) noexcept {
-  const uint8_t cf = CrossfeedPresetCode(cfg.crossfeed);
-  out[0] = (cf <= 4U) ? cf : 0U;
-  out[1] = cfg.soft_clipper.enabled ? 1U : 0U;
-  out[2] = cfg.eq.enabled ? 1U : 0U;
-  out[3] = static_cast<uint8_t>(dsp::kMaxSvfEqBands);
-  WriteLeI16(out, 4U, ClampRoundToI16(cfg.eq.preamp_db * 10.0f, -240, 60));
-  WriteLeU16(out, 6U, 0U);
-  for (size_t i = 0U; i < dsp::kMaxSvfEqBands; ++i) {
-    EncodeEqBand(cfg.eq.bands[i], out.subspan(8U + (i * kWebUsbEqBandBytes),
-                                              kWebUsbEqBandBytes));
-  }
-}
-
-inline void DecodeDspConfigClamped(std::span<const uint8_t> in,
-                                   dsp::DspConfig &cfg) noexcept {
-  ApplyCrossfeedCode(in[0], cfg.crossfeed);
-  cfg.soft_clipper.enabled = (in[1] != 0U);
-  cfg.eq.enabled = (in[2] != 0U);
-  const auto preamp_x10 = std::clamp<int32_t>(ReadLeI16(in, 4U), -240, 60);
-  cfg.eq.preamp_db = static_cast<float>(preamp_x10) * 0.1f;
-  for (size_t i = 0U; i < dsp::kMaxSvfEqBands; ++i) {
-    DecodeEqBandClamped(
-        in.subspan(8U + (i * kWebUsbEqBandBytes), kWebUsbEqBandBytes),
-        cfg.eq.bands[i]);
-  }
-}
+using dsp_codec::ApplyCrossfeedCode;
+using dsp_codec::ClampRoundToI16;
+using dsp_codec::ClampRoundToU16;
+using dsp_codec::DecodeDspConfigClamped;
+using dsp_codec::DecodeEqBandClamped;
+using dsp_codec::DecodeGlobalsClamped;
+using dsp_codec::EncodeDspConfig;
+using dsp_codec::EncodeEqBand;
+using dsp_codec::EncodeGlobals;
+using dsp_codec::ReadLeI16;
+using dsp_codec::ReadLeU16;
+using dsp_codec::ReadLeU32;
+using dsp_codec::WriteLeI16;
+using dsp_codec::WriteLeU16;
+using dsp_codec::WriteLeU32;
 
 inline void EncodeInfo(const WebUsbInfoSnapshot &info,
                        std::span<uint8_t> out) noexcept {
@@ -294,7 +175,6 @@ public:
       return;
     }
 
-    // Flush any pending response bytes before consuming new requests.
     if (tx_pending_ > 0U) {
       FlushPendingTx(transport);
       if (tx_pending_ > 0U) {
@@ -305,8 +185,7 @@ public:
     const size_t space = rx_buf_.size() - rx_len_;
     if (space > 0U) {
       const auto dst = std::span<uint8_t>{rx_buf_}.subspan(rx_len_, space);
-      const size_t got = transport.Read(dst);
-      rx_len_ += got;
+      rx_len_ += transport.Read(dst);
     }
 
     while (rx_len_ > 0U && tx_pending_ == 0U) {
@@ -315,8 +194,8 @@ public:
         break;
       }
       const auto opcode = static_cast<WebUsbOpcode>(rx_buf_[3]);
-      const uint16_t seq = webusb_detail::ReadLeU16(rx_buf_, 4U);
-      const uint16_t payload_len = webusb_detail::ReadLeU16(rx_buf_, 6U);
+      const uint16_t seq = dsp_codec::ReadLeU16(rx_buf_, 4U);
+      const uint16_t payload_len = dsp_codec::ReadLeU16(rx_buf_, 6U);
       const auto payload = std::span<const uint8_t>{rx_buf_}.subspan(
           kWebUsbHeaderBytes, payload_len);
 
@@ -365,9 +244,8 @@ private:
       return 0U;
     }
     const uint8_t ver = rx_buf_[2];
-    const uint16_t payload_len = webusb_detail::ReadLeU16(rx_buf_, 6U);
+    const uint16_t payload_len = dsp_codec::ReadLeU16(rx_buf_, 6U);
     if (ver != kWebUsbProtoVer || payload_len > kWebUsbMaxPayloadBytes) {
-      // Corrupt header: drop magic byte and resync.
       ConsumeRx(1U);
       return 0U;
     }
@@ -379,7 +257,7 @@ private:
     const auto body = std::span<const uint8_t>{rx_buf_}.subspan(
         0U, kWebUsbHeaderBytes + static_cast<size_t>(payload_len));
     const uint32_t expected_crc = ComputeCrc32(body);
-    const uint32_t actual_crc = webusb_detail::ReadLeU32(
+    const uint32_t actual_crc = dsp_codec::ReadLeU32(
         rx_buf_, kWebUsbHeaderBytes + static_cast<size_t>(payload_len));
     if (expected_crc != actual_crc) {
       ConsumeRx(1U);
@@ -403,6 +281,132 @@ private:
     }
   }
 
+  [[nodiscard]] static size_t StatusOnly(WebUsbStatus status,
+                                         std::span<uint8_t> rsp) noexcept {
+    rsp[0] = static_cast<uint8_t>(status);
+    return 1U;
+  }
+
+  [[nodiscard]] static size_t HandleGetInfo(std::span<const uint8_t> payload,
+                                            const WebUsbInfoSnapshot &info,
+                                            std::span<uint8_t> rsp) noexcept {
+    if (!payload.empty()) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    webusb_detail::EncodeInfo(info, rsp.subspan(0U, kWebUsbInfoPayloadBytes));
+    return kWebUsbInfoPayloadBytes;
+  }
+
+  [[nodiscard]] static size_t
+  HandleGetDspConfig(std::span<const uint8_t> payload,
+                     dsp::SimpleDspPipeline &dsp,
+                     std::span<uint8_t> rsp) noexcept {
+    if (!payload.empty()) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    dsp_codec::EncodeDspConfig(dsp.GetConfig(),
+                               rsp.subspan(0U, kWebUsbDspConfigBytes));
+    return kWebUsbDspConfigBytes;
+  }
+
+  [[nodiscard]] static size_t
+  HandleSetDspConfig(std::span<const uint8_t> payload,
+                     dsp::SimpleDspPipeline &dsp,
+                     std::span<uint8_t> rsp) noexcept {
+    if (payload.size() != kWebUsbDspConfigBytes) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    dsp::DspConfig cfg = dsp.GetConfig();
+    dsp_codec::DecodeDspConfigClamped(payload, cfg);
+    dsp.SetConfig(cfg);
+    rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
+    dsp_codec::EncodeDspConfig(cfg, rsp.subspan(1U, kWebUsbDspConfigBytes));
+    return 1U + kWebUsbDspConfigBytes;
+  }
+
+  [[nodiscard]] static size_t HandleSetEqBand(std::span<const uint8_t> payload,
+                                              dsp::SimpleDspPipeline &dsp,
+                                              std::span<uint8_t> rsp) noexcept {
+    if (payload.size() != kWebUsbEqBandBytes) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    const size_t band_idx = payload[0];
+    if (band_idx >= dsp::kMaxSvfEqBands) {
+      return StatusOnly(WebUsbStatus::kBadArg, rsp);
+    }
+    // Wire SET_EQ_BAND layout: [band_idx, type, freq_hz(u16), q_x100(u16),
+    // gain_x10(i16)]. Decode directly without scratch copies.
+    const uint8_t raw_type = std::min<uint8_t>(payload[1], kMaxSvfFilterType);
+    const auto freq_hz = std::clamp<int32_t>(dsp_codec::ReadLeU16(payload, 2U),
+                                             kMinEqFreqHz, kMaxEqFreqHz);
+    const auto q_x100 = std::clamp<int32_t>(dsp_codec::ReadLeU16(payload, 4U),
+                                            kMinEqQx100, kMaxEqQx100);
+    const auto gain_x10 =
+        std::clamp<int32_t>(dsp_codec::ReadLeI16(payload, 6U),
+                            kMinEqGainTenthsDb, kMaxEqGainTenthsDb);
+
+    dsp::DspConfig cfg = dsp.GetConfig();
+    cfg.eq.bands[band_idx] = dsp::SvfBandParams{
+        .type = static_cast<dsp::SvfFilterType>(raw_type),
+        .freq_hz = static_cast<float>(freq_hz),
+        .q = static_cast<float>(q_x100) * 0.01f,
+        .gain_db = static_cast<float>(gain_x10) * 0.1f,
+    };
+    dsp.SetConfig(cfg);
+
+    rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
+    rsp[1] = static_cast<uint8_t>(band_idx);
+    rsp[2] = raw_type;
+    dsp_codec::WriteLeU16(rsp, 3U, static_cast<uint16_t>(freq_hz));
+    dsp_codec::WriteLeU16(rsp, 5U, static_cast<uint16_t>(q_x100));
+    dsp_codec::WriteLeI16(rsp, 7U, static_cast<int16_t>(gain_x10));
+    return 1U + kWebUsbEqBandBytes;
+  }
+
+  [[nodiscard]] static size_t HandleSetGlobal(std::span<const uint8_t> payload,
+                                              dsp::SimpleDspPipeline &dsp,
+                                              std::span<uint8_t> rsp) noexcept {
+    if (payload.size() != kWebUsbGlobalBytes) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    dsp::DspConfig cfg = dsp.GetConfig();
+    dsp_codec::DecodeGlobalsClamped(payload, cfg);
+    dsp.SetConfig(cfg);
+    rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
+    dsp_codec::EncodeGlobals(cfg, rsp.subspan(1U, kWebUsbGlobalBytes));
+    return 1U + kWebUsbGlobalBytes;
+  }
+
+  [[nodiscard]] static size_t HandleResetDsp(std::span<const uint8_t> payload,
+                                             dsp::SimpleDspPipeline &dsp,
+                                             std::span<uint8_t> rsp) noexcept {
+    if (!payload.empty()) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    const dsp::DspConfig reset_cfg{};
+    dsp.SetConfig(reset_cfg);
+    rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
+    dsp_codec::EncodeDspConfig(reset_cfg,
+                               rsp.subspan(1U, kWebUsbDspConfigBytes));
+    return 1U + kWebUsbDspConfigBytes;
+  }
+
+  [[nodiscard]] static size_t HandleNvmSave(std::span<const uint8_t> payload,
+                                            dsp::SimpleDspPipeline &dsp,
+                                            NvmSaveCallback nvm_save,
+                                            std::span<uint8_t> rsp) noexcept {
+    if (!payload.empty()) {
+      return StatusOnly(WebUsbStatus::kBadLen, rsp);
+    }
+    const NvmSaveOutcome outcome =
+        (nvm_save.fn != nullptr) ? nvm_save.fn(nvm_save.ctx, dsp.GetConfig())
+                                 : NvmSaveOutcome{};
+    rsp[0] = static_cast<uint8_t>(outcome.status);
+    dsp_codec::WriteLeU32(rsp, 1U, outcome.writes);
+    dsp_codec::WriteLeU32(rsp, 5U, outcome.erases);
+    return kWebUsbNvmSaveRspBytes;
+  }
+
   [[nodiscard]] CLAK2_AXI_COLD size_t HandleFrame(
       WebUsbOpcode opcode, uint16_t seq, std::span<const uint8_t> payload,
       dsp::SimpleDspPipeline &dsp, const WebUsbInfoSnapshot &info,
@@ -412,137 +416,30 @@ private:
     size_t rsp_len = 0U;
 
     switch (opcode) {
-    case WebUsbOpcode::kGetInfo: {
-      if (!payload.empty()) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else {
-        webusb_detail::EncodeInfo(
-            info, rsp_span.subspan(0U, kWebUsbInfoPayloadBytes));
-        rsp_len = kWebUsbInfoPayloadBytes;
-      }
+    case WebUsbOpcode::kGetInfo:
+      rsp_len = HandleGetInfo(payload, info, rsp_span);
       break;
-    }
-
-    case WebUsbOpcode::kGetDspConfig: {
-      if (!payload.empty()) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else {
-        webusb_detail::EncodeDspConfig(
-            dsp.GetConfig(), rsp_span.subspan(0U, kWebUsbDspConfigBytes));
-        rsp_len = kWebUsbDspConfigBytes;
-      }
+    case WebUsbOpcode::kGetDspConfig:
+      rsp_len = HandleGetDspConfig(payload, dsp, rsp_span);
       break;
-    }
-
-    case WebUsbOpcode::kSetDspConfig: {
-      if (payload.size() != kWebUsbDspConfigBytes) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else {
-        dsp::DspConfig cfg = dsp.GetConfig();
-        webusb_detail::DecodeDspConfigClamped(payload, cfg);
-        dsp.SetConfig(cfg);
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
-        webusb_detail::EncodeDspConfig(
-            cfg, rsp_span.subspan(1U, kWebUsbDspConfigBytes));
-        rsp_len = 1U + kWebUsbDspConfigBytes;
-      }
+    case WebUsbOpcode::kSetDspConfig:
+      rsp_len = HandleSetDspConfig(payload, dsp, rsp_span);
       break;
-    }
-
-    case WebUsbOpcode::kSetEqBand: {
-      if (payload.size() != kWebUsbEqBandBytes) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else if (payload[0] >= dsp::kMaxSvfEqBands) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadArg);
-        rsp_len = 1U;
-      } else {
-        const size_t band_idx = payload[0];
-        dsp::DspConfig cfg = dsp.GetConfig();
-        // Wire SET_EQ_BAND puts band_idx at [0], type at [1]; pack canonical
-        // band layout for DecodeEqBandClamped.
-        std::array<uint8_t, kWebUsbEqBandBytes> band_wire{};
-        band_wire[0] = payload[1];
-        band_wire[1] = 0U;
-        std::copy_n(payload.begin() + 2U, 6U, band_wire.begin() + 2U);
-        webusb_detail::DecodeEqBandClamped(band_wire, cfg.eq.bands[band_idx]);
-        dsp.SetConfig(cfg);
-
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
-        std::array<uint8_t, kWebUsbEqBandBytes> canon{};
-        webusb_detail::EncodeEqBand(cfg.eq.bands[band_idx], canon);
-        rsp[1] = static_cast<uint8_t>(band_idx);
-        rsp[2] = canon[0];
-        std::copy_n(canon.begin() + 2U, 6U, rsp.begin() + 3U);
-        rsp_len = 1U + kWebUsbEqBandBytes;
-      }
+    case WebUsbOpcode::kSetEqBand:
+      rsp_len = HandleSetEqBand(payload, dsp, rsp_span);
       break;
-    }
-
-    case WebUsbOpcode::kSetGlobal: {
-      if (payload.size() != kWebUsbGlobalBytes) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else {
-        dsp::DspConfig cfg = dsp.GetConfig();
-        webusb_detail::ApplyCrossfeedCode(payload[0], cfg.crossfeed);
-        cfg.soft_clipper.enabled = (payload[1] != 0U);
-        cfg.eq.enabled = (payload[2] != 0U);
-        const auto preamp_x10 = std::clamp<int32_t>(
-            webusb_detail::ReadLeI16(payload, 4U), -240, 60);
-        cfg.eq.preamp_db = static_cast<float>(preamp_x10) * 0.1f;
-        dsp.SetConfig(cfg);
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
-        webusb_detail::EncodeGlobals(cfg,
-                                     rsp_span.subspan(1U, kWebUsbGlobalBytes));
-        rsp_len = 1U + kWebUsbGlobalBytes;
-      }
+    case WebUsbOpcode::kSetGlobal:
+      rsp_len = HandleSetGlobal(payload, dsp, rsp_span);
       break;
-    }
-
-    case WebUsbOpcode::kResetDsp: {
-      if (!payload.empty()) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else {
-        const dsp::DspConfig reset_cfg{};
-        dsp.SetConfig(reset_cfg);
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kOk);
-        webusb_detail::EncodeDspConfig(
-            reset_cfg, rsp_span.subspan(1U, kWebUsbDspConfigBytes));
-        rsp_len = 1U + kWebUsbDspConfigBytes;
-      }
+    case WebUsbOpcode::kResetDsp:
+      rsp_len = HandleResetDsp(payload, dsp, rsp_span);
       break;
-    }
-
-    case WebUsbOpcode::kNvmSave: {
-      if (!payload.empty()) {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
-        rsp_len = 1U;
-      } else if (nvm_save.fn != nullptr) {
-        const NvmSaveOutcome outcome =
-            nvm_save.fn(nvm_save.ctx, dsp.GetConfig());
-        rsp[0] = static_cast<uint8_t>(outcome.status);
-        webusb_detail::WriteLeU32(rsp_span, 1U, outcome.writes);
-        webusb_detail::WriteLeU32(rsp_span, 5U, outcome.erases);
-        rsp_len = kWebUsbNvmSaveRspBytes;
-      } else {
-        rsp[0] = static_cast<uint8_t>(WebUsbStatus::kNotSupported);
-        webusb_detail::WriteLeU32(rsp_span, 1U, 0U);
-        webusb_detail::WriteLeU32(rsp_span, 5U, 0U);
-        rsp_len = kWebUsbNvmSaveRspBytes;
-      }
+    case WebUsbOpcode::kNvmSave:
+      rsp_len = HandleNvmSave(payload, dsp, nvm_save, rsp_span);
       break;
-    }
-
-    default: {
-      rsp[0] = static_cast<uint8_t>(WebUsbStatus::kUnknownOp);
-      rsp_len = 1U;
+    default:
+      rsp_len = StatusOnly(WebUsbStatus::kUnknownOp, rsp_span);
       break;
-    }
     }
 
     return webusb_detail::BuildFrame(opcode, seq, rsp_span.subspan(0U, rsp_len),
