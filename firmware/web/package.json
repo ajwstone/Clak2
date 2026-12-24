@@ -1,0 +1,15 @@
+{
+  "name": "clak2-webusb-studio",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency WebUSB DSP Studio for CLAK2 (STM32H7B0VBT6)",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "serve": "node serve.mjs",
+    "test": "node --test test/*.test.js",
+    "test:cov": "node --test --experimental-test-coverage test/*.test.js"
+  }
+}
