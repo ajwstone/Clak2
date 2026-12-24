@@ -1,0 +1,137 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "stm32h7b0-debug",
+      "displayName": "STM32H7B0 Target (Debug)",
+      "description": "Cross-compile firmware for STM32H7B0VBT6 MCU using ST Arm Clang (Full LLVM + Picolibc)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_debug",
+      "toolchainFile": "${sourceDir}/cmake/starm-clang-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g3 -ggdb",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g3 -ggdb",
+        "BUILD_TESTING": "OFF",
+        "CLAK2_ENABLE_LTO": "OFF",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "stm32h7b0-release",
+      "displayName": "STM32H7B0 Target (Release)",
+      "description": "Optimized production build for STM32H7B0VBT6 MCU using ST Arm Clang (Full LLVM + Picolibc, -Os global + -O3 DSP)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "toolchainFile": "${sourceDir}/cmake/starm-clang-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "-Os -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELEASE": "-Os -DNDEBUG",
+        "BUILD_TESTING": "OFF",
+        "CLAK2_ENABLE_LTO": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "host-tests",
+      "displayName": "Host Unit Tests (Google Test)",
+      "description": "Build host unit test suite on development machine",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_host",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "host-sanitizers",
+      "displayName": "Host Unit Tests with ASan & UBSan",
+      "description": "Build host unit test suite with AddressSanitizer and UndefinedBehaviorSanitizer",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_san",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON",
+        "CLAK2_ENABLE_SANITIZERS": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "host-coverage",
+      "displayName": "Host Unit Tests with Coverage",
+      "description": "Build host unit test suite with gcov instrumentation",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_cov",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON",
+        "CLAK2_ENABLE_COVERAGE": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "stm32h7b0-debug",
+      "configurePreset": "stm32h7b0-debug"
+    },
+    {
+      "name": "stm32h7b0-release",
+      "configurePreset": "stm32h7b0-release"
+    },
+    {
+      "name": "host-tests",
+      "configurePreset": "host-tests",
+      "targets": [
+        "clak2_host_tests",
+        "clak2_test_dsp_fast_math"
+      ]
+    },
+    {
+      "name": "host-sanitizers",
+      "configurePreset": "host-sanitizers",
+      "targets": [
+        "clak2_host_tests",
+        "clak2_test_dsp_fast_math"
+      ]
+    },
+    {
+      "name": "host-coverage",
+      "configurePreset": "host-coverage",
+      "targets": [
+        "clak2_host_tests",
+        "clak2_test_dsp_fast_math"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "host-tests",
+      "configurePreset": "host-tests",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "host-sanitizers",
+      "configurePreset": "host-sanitizers",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "host-coverage",
+      "configurePreset": "host-coverage",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+set(CLAK2_TEST_DSP_SOURCES
+  dsp/test_audio_profile.cpp
+  dsp/test_audio_tile.cpp
+  dsp/test_fast_math.cpp
+  dsp/test_sample_conversion.cpp
+  dsp/test_simple_dsp_pipeline.cpp
+)
+
+set(CLAK2_TEST_PAL_SOURCES
+  pal/test_nvic_and_locks.cpp
+  pal/test_sai_dma_engine.cpp
+)
+
+set(CLAK2_TEST_DRV_PWR_SVC_SOURCES
+  drv/test_pcm5122.cpp
+  pwr/test_power_fsm.cpp
+  svc/test_telemetry.cpp
+  svc/test_volume_controller.cpp
+)
+
+set(CLAK2_TEST_USB_SOURCES
+  usb/test_usb_descriptors.cpp
+  usb/test_audio_source_and_callbacks.cpp
+)
+
+set(CLAK2_TEST_APP_SOURCES
+  app/test_audio_stream_controller.cpp
+  app/test_system_integration.cpp
+)
+
+set(CLAK2_TEST_HW_SOURCES
+  hw/test_target_constants.cpp
+)
+
+set(CLAK2_TEST_SUPPORT_SOURCES
+  support/test_common.cpp
+  support/test_header_compliance.cpp
+)
+
+set(CLAK2_ALL_TEST_SOURCES
+  ${CLAK2_TEST_DSP_SOURCES}
+  ${CLAK2_TEST_PAL_SOURCES}
+  ${CLAK2_TEST_DRV_PWR_SVC_SOURCES}
+  ${CLAK2_TEST_USB_SOURCES}
+  ${CLAK2_TEST_APP_SOURCES}
+  ${CLAK2_TEST_HW_SOURCES}
+  ${CLAK2_TEST_SUPPORT_SOURCES}
+)
+
+function(clak2_configure_test_target target_name)
+  target_link_libraries(${target_name}
+    PRIVATE
+      clak2::core
+      clak2::warnings
+      GTest::gtest_main
+  )
+  target_include_directories(${target_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+endfunction()
+
+add_executable(clak2_host_tests ${CLAK2_ALL_TEST_SOURCES})
+clak2_configure_test_target(clak2_host_tests)
+include(GoogleTest)
+gtest_discover_tests(clak2_host_tests)
+
+# Dedicated optimized (-O2) host DSP verification executable matching target FPU flags
+add_executable(clak2_test_dsp_fast_math ${CLAK2_TEST_DSP_SOURCES})
+clak2_configure_test_target(clak2_test_dsp_fast_math)
+target_compile_options(clak2_test_dsp_fast_math PRIVATE
+  -O2
+  -fno-math-errno
+  -fno-trapping-math
+  -ffp-contract=fast
+)
+add_test(NAME clak2_dsp_fast_math_tests COMMAND clak2_test_dsp_fast_math)

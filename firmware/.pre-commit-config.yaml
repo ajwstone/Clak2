@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: clang-format
+        name: clang-format (CLAK2 v2 firmware)
+        entry: clang-format --dry-run -Werror
+        language: system
+        types_or: [c, c++, header]
+        files: ^firmware/(inc|src|test)/.*\.(hpp|cpp|h|c)$

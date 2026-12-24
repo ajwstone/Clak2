@@ -1,0 +1,17 @@
+{
+  "cmake.sourceDirectory": "${workspaceFolder}/firmware",
+  "cmake.useCMakePresets": "always",
+  "cmake.preferredGenerators": [
+    "Ninja"
+  ],
+  "cmake.configureOnOpen": true,
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "clangd.arguments": [
+    "--compile-commands-dir=${workspaceFolder}/firmware/build_host",
+    "--background-index",
+    "--clang-tidy"
+  ],
+  "files.associations": {
+    "*.ld": "linkerscript"
+  }
+}

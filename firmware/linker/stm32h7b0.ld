@@ -1,0 +1,220 @@
+/* Linker script for CLAK2 (STM32H7B0VBT6, LQFP100, Cortex-M7) */
+/* Memory map matches firmware/docs/architecture_map.md Section 2 exactly. */
+
+ENTRY(Reset_Handler)
+
+MEMORY
+{
+  ITCMRAM       (xrw) : ORIGIN = 0x00000000, LENGTH = 64K
+  FLASH         (rx)  : ORIGIN = 0x08000000, LENGTH = 128K
+  DTCM_GUARD    (r)   : ORIGIN = 0x20000000, LENGTH = 1K
+  DTCM_STACK    (rw)  : ORIGIN = 0x20000400, LENGTH = 8K
+  DTCM_STATIC   (rw)  : ORIGIN = 0x20002400, LENGTH = 121280
+  DTCM_NOINIT   (rw)  : ORIGIN = 0x2001FDC0, LENGTH = 64
+  EMERGENCY_RAM (rw)  : ORIGIN = 0x2001FE00, LENGTH = 512
+  AXISRAM       (rw)  : ORIGIN = 0x24000000, LENGTH = 1024K
+  AHBSRAM       (rw)  : ORIGIN = 0x30000000, LENGTH = 128K
+}
+
+_sstack = ORIGIN(DTCM_STACK);
+_estack = ORIGIN(DTCM_STACK) + LENGTH(DTCM_STACK);
+_snoinit = ORIGIN(DTCM_NOINIT);
+_enoinit = ORIGIN(DTCM_NOINIT) + LENGTH(DTCM_NOINIT);
+_semergency_stack = ORIGIN(EMERGENCY_RAM);
+_eemergency_stack = ORIGIN(EMERGENCY_RAM) + LENGTH(EMERGENCY_RAM);
+
+SECTIONS
+{
+  /* Flash vector table (copied to ITCM 0x00000000 by clak2_boot_init) */
+  .isr_vector :
+  {
+    . = ALIGN(4);
+    _svector_flash = .;
+    KEEP(*(.isr_vector))
+    . = ALIGN(4);
+    _evector_flash = .;
+  } >FLASH
+
+  /* Reserve first 1 KB of ITCM (0x00000000..0x000003FF) for relocated vector table */
+  .itcm_vector (NOLOAD) :
+  {
+    . = ALIGN(1024);
+    _sitcm_vec = .;
+    . = . + 1024;
+    _eitcm_vec = .;
+  } >ITCMRAM
+
+  /* Boot-time startup code executed directly from Flash before ITCM copy */
+  .boot_text :
+  {
+    . = ALIGN(4);
+    *(.boot_text)
+    *(.boot_text*)
+    *startup.cpp.obj(.text .text*)
+    KEEP(*(.init))
+    KEEP(*(.fini))
+    . = ALIGN(4);
+  } >FLASH
+
+  /* All runtime code relocated into zero-wait 64 KB ITCM */
+  _sitcm_load = LOADADDR(.itcm);
+  .itcm :
+  {
+    . = ALIGN(4);
+    _sitcm = .;
+    *(.itcm)
+    *(.itcm*)
+    *(.text)
+    *(.text*)
+    *(.glue_7)
+    *(.glue_7t)
+    . = ALIGN(4);
+    _eitcm = .;
+    _etext = .;
+  } >ITCMRAM AT> FLASH
+
+  /* Read-only data in Flash */
+  .rodata :
+  {
+    . = ALIGN(4);
+    *(.rodata)
+    *(.rodata*)
+    . = ALIGN(4);
+  } >FLASH
+
+  .preinit_array :
+  {
+    . = ALIGN(4);
+    PROVIDE_HIDDEN(_preinit_array_start = .);
+    KEEP(*(.preinit_array*))
+    PROVIDE_HIDDEN(_preinit_array_end = .);
+    . = ALIGN(4);
+  } >FLASH
+
+  .init_array :
+  {
+    . = ALIGN(4);
+    PROVIDE_HIDDEN(_init_array_start = .);
+    KEEP(*(SORT(.init_array.*)))
+    KEEP(*(.init_array*))
+    PROVIDE_HIDDEN(_init_array_end = .);
+    . = ALIGN(4);
+  } >FLASH
+
+  .fini_array :
+  {
+    . = ALIGN(4);
+    PROVIDE_HIDDEN(__fini_array_start = .);
+    KEEP(*(SORT(.fini_array.*)))
+    KEEP(*(.fini_array*))
+    PROVIDE_HIDDEN(__fini_array_end = .);
+    . = ALIGN(4);
+  } >FLASH
+
+  /* Initialized data in DTCM_STATIC (CPU-private, zero-wait, no DMA) */
+  _sidata = LOADADDR(.data);
+  .data :
+  {
+    . = ALIGN(4);
+    _sdata = .;
+    *(.data)
+    *(.data*)
+    . = ALIGN(4);
+    _edata = .;
+  } >DTCM_STATIC AT> FLASH
+
+  /* Zero-initialized data in DTCM_STATIC */
+  .bss (NOLOAD) :
+  {
+    . = ALIGN(4);
+    _sbss = .;
+    __bss_start__ = _sbss;
+    *(.bss)
+    *(.bss*)
+    *(COMMON)
+    . = ALIGN(4);
+    _ebss = .;
+    __bss_end__ = _ebss;
+  } >DTCM_STATIC
+
+  /* Warm-reset fault diagnostics (preserved across reset) */
+  .noinit (NOLOAD) :
+  {
+    . = ALIGN(4);
+    KEEP(*(.noinit))
+    KEEP(*(.noinit*))
+    . = ALIGN(4);
+  } >DTCM_NOINIT
+
+  /* Dedicated emergency fault stack */
+  .emergency_stack (NOLOAD) :
+  {
+    . = ALIGN(8);
+    KEEP(*(.emergency_stack))
+    . = ALIGN(8);
+  } >EMERGENCY_RAM
+
+  /* DMA1-accessible Non-Cacheable AHB SRAM1+2 (0x30000000, MPU Region 4) */
+  .dma_buffers (NOLOAD) :
+  {
+    . = ALIGN(32);
+    _sdma_buffers = .;
+    *(.dma_buffers)
+    *(.dma_buffers*)
+    . = ALIGN(32);
+    _edma_buffers = .;
+  } >AHBSRAM
+
+  /* D-Cached CPU-only AXI SRAM expansion area (0x24000000, MPU Region 3) */
+  .axi_sram (NOLOAD) :
+  {
+    . = ALIGN(32);
+    _saxi_sram = .;
+    *(.axi_sram)
+    *(.axi_sram*)
+    . = ALIGN(32);
+    _eaxi_sram = .;
+  } >AXISRAM
+
+  /DISCARD/ :
+  {
+    *(.ARM.exidx*)
+    *(.ARM.extab*)
+    *(.eh_frame*)
+    *(.comment)
+  }
+
+  /* DWARF debug sections (non-allocatable, required with --orphan-handling=error in Debug builds) */
+  .debug_abbrev      0 : { *(.debug_abbrev) }
+  .debug_addr        0 : { *(.debug_addr) }
+  .debug_aranges     0 : { *(.debug_aranges) }
+  .debug_frame       0 : { *(.debug_frame) }
+  .debug_info        0 : { *(.debug_info .gnu.linkonce.wi.*) }
+  .debug_line        0 : { *(.debug_line .debug_line.* .debug_line_end) }
+  .debug_line_str    0 : { *(.debug_line_str) }
+  .debug_loc         0 : { *(.debug_loc) }
+  .debug_loclists    0 : { *(.debug_loclists) }
+  .debug_macinfo     0 : { *(.debug_macinfo) }
+  .debug_macro       0 : { *(.debug_macro) }
+  .debug_pubnames    0 : { *(.debug_pubnames) }
+  .debug_pubtypes    0 : { *(.debug_pubtypes) }
+  .debug_ranges      0 : { *(.debug_ranges) }
+  .debug_rnglists    0 : { *(.debug_rnglists) }
+  .debug_str         0 : { *(.debug_str) }
+  .debug_str_offsets 0 : { *(.debug_str_offsets) }
+  .debug_types       0 : { *(.debug_types) }
+
+  .stack_sizes 0 : { *(.stack_sizes) }
+  .ARM.attributes 0 : { *(.ARM.attributes) }
+  .symtab 0 : { *(.symtab) }
+  .shstrtab 0 : { *(.shstrtab) }
+  .strtab 0 : { *(.strtab) }
+}
+
+ASSERT(_sstack == 0x20000400, "_sstack must immediately follow 1 KB MPU stack guard");
+ASSERT(_estack == 0x20002400, "_estack must be at top of 8 KB DTCM stack");
+ASSERT(_snoinit == 0x2001FDC0, ".noinit must be pinned at 0x2001FDC0");
+ASSERT(_eemergency_stack == 0x20020000, "EMERGENCY_RAM must end at top of DTCM");
+ASSERT((_sdma_buffers % 32) == 0, ".dma_buffers must be 32-byte cache-line aligned");
+ASSERT((_evector_flash - _svector_flash) <= 1024, "Vector table must fit within 1 KB ITCM reservation");
+ASSERT(((_eitcm - _sitcm) + 1024) <= 65536, "Relocated ITCM vector table + runtime code must fit in 64 KB ITCMRAM");

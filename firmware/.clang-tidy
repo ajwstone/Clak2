@@ -1,0 +1,38 @@
+---
+# Clang-Tidy Configuration for CLAK2 Embedded C++23 Firmware
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  cert-*,
+  readability-*,
+  modernize-*,
+  misc-include-cleaner,
+  misc-redundant-expression,
+  misc-unused-using-decls,
+  -bugprone-easily-swappable-parameters,
+  -modernize-use-std-numbers,
+  -modernize-use-trailing-return-type,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-uppercase-literal-suffix,
+  -readability-function-cognitive-complexity,
+  -readability-avoid-const-params-in-decls,
+  -readability-redundant-member-init,
+  -readability-redundant-inline-specifier,
+  -readability-convert-member-functions-to-static,
+  -readability-math-missing-parentheses,
+  -readability-trailing-comma,
+  -performance-no-int-to-ptr,
+  -performance-enum-size,
+  -bugprone-dynamic-static-initializers
+
+WarningsAsErrors: '*,-clang-diagnostic-*'
+
+HeaderFilterRegex: 'inc/clak2/.*'
+
+FormatStyle: file
+CheckOptions:
+  readability-identifier-naming.NamespaceCase: lower_case
+  misc-include-cleaner.IgnoreHeaders: 'stm32h7xx\.h;stm32h7b0xx\.h;core_cm7\.h;cmsis_.*\.h;tusb\.h;ext/tinyusb/.*'
+...

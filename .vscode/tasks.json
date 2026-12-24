@@ -1,0 +1,89 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build: STM32H7B0 Release",
+      "type": "shell",
+      "command": "cmake --preset stm32h7b0-release && cmake --build --preset stm32h7b0-release",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Build: STM32H7B0 Debug",
+      "type": "shell",
+      "command": "cmake --preset stm32h7b0-debug && cmake --build --preset stm32h7b0-debug",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "group": "build",
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Test: Host Unit Tests",
+      "type": "shell",
+      "command": "cmake --preset host-tests && cmake --build --preset host-tests && ctest --preset host-tests --output-on-failure",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Test: Host Sanitizers (ASan/UBSan)",
+      "type": "shell",
+      "command": "cmake --preset host-sanitizers && cmake --build --preset host-sanitizers && ctest --preset host-sanitizers --output-on-failure",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "group": "test",
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Verify: Full Compliance Suite",
+      "type": "shell",
+      "command": "./scripts/verify_compliance.sh",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Flash: STM32H7B0 Release (OpenOCD)",
+      "type": "shell",
+      "command": "openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c \"program build/fw.elf verify reset exit\"",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "dependsOn": "Build: STM32H7B0 Release",
+      "problemMatcher": []
+    },
+    {
+      "label": "Flash: STM32H7B0 Debug (OpenOCD)",
+      "type": "shell",
+      "command": "openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c \"program build_debug/fw.elf verify reset exit\"",
+      "options": {
+        "cwd": "${workspaceFolder}/firmware"
+      },
+      "dependsOn": "Build: STM32H7B0 Debug",
+      "problemMatcher": []
+    }
+  ]
+}

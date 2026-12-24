@@ -1,0 +1,45 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "STM32H7B0 Debug (OpenOCD)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}/firmware",
+      "executable": "${workspaceFolder}/firmware/build_debug/fw.elf",
+      "configFiles": [
+        "interface/stlink.cfg",
+        "target/stm32h7x.cfg"
+      ],
+      "gdbPath": "gdb-multiarch",
+      "runToEntryPoint": "clak2_app_main",
+      "preLaunchTask": "Build: STM32H7B0 Debug"
+    },
+    {
+      "name": "STM32H7B0 Release (OpenOCD)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}/firmware",
+      "executable": "${workspaceFolder}/firmware/build/fw.elf",
+      "configFiles": [
+        "interface/stlink.cfg",
+        "target/stm32h7x.cfg"
+      ],
+      "gdbPath": "gdb-multiarch",
+      "runToEntryPoint": "clak2_app_main",
+      "preLaunchTask": "Build: STM32H7B0 Release"
+    },
+    {
+      "name": "Host Unit Tests (GDB)",
+      "type": "cppdbg",
+      "request": "launch",
+      "MIMode": "gdb",
+      "program": "${workspaceFolder}/firmware/build_host/clak2_host_tests",
+      "args": [],
+      "cwd": "${workspaceFolder}/firmware",
+      "preLaunchTask": "Test: Host Unit Tests"
+    }
+  ]
+}

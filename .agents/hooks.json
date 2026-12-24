@@ -1,0 +1,30 @@
+{
+  "spec-and-pdf-guard": {
+    "PreToolUse": [
+      {
+        "matcher": ".*(read|view|edit|write|replace|run_command).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/pre_tool_guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "clang-format-on-write": {
+    "PostToolUse": [
+      {
+        "matcher": ".*(edit|write|replace).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/post_edit_clang_format.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
