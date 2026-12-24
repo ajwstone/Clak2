@@ -9,8 +9,10 @@
 #include "clak2/app/system_manager.hpp"
 #include "clak2/bsp/board_config.hpp"
 #include "clak2/common.hpp"
+#include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/platform.hpp"
+#include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/telemetry.hpp"
 #include "clak2/target/stm32h7/adc.hpp"
 #include "clak2/target/stm32h7/clock.hpp"
@@ -150,9 +152,15 @@ extern "C" int clak2_app_main() {
   // 7. Read deterministic 96-bit UID and start SystemManager + rail sequence.
   const auto uid = Stm32H7Clock::ReadUid();
   g_system.Initialize(uid.w0);
+  g_system.GetAudioController().GetDspPipeline().SetConfig(
+      clak2::dsp::MakeBuildDefaultDspConfig());
 
   while (true) {
     g_system.RunSuperloopIteration();
+    clak2::svc::PollDspCommands(g_lpuart1, g_lpuart1,
+                                g_system.GetAudioController().GetDspPipeline());
+    clak2::svc::PollDspCommands(g_lpuart1, g_lpuart1,
+                                g_system.GetAudioController().GetDspPipeline());
     g_telemetry.Poll(BuildTelemetrySnapshot());
     (void)g_system.EnterSleepIfIdle();
   }

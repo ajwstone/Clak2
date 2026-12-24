@@ -192,5 +192,21 @@ TEST_F(AudioStreamControllerTest,
   EXPECT_FALSE(ctrl_.CheckDmaHealth(timer_.GetTickMs()));
 }
 
+TEST_F(AudioStreamControllerTest, StartStreamPropagatesSampleRateToDsp) {
+  AdvanceToSystemReady();
+
+  ASSERT_TRUE(ctrl_.StartStream(AudioFormat::kPcm24BitPacked,
+                                kAudioSampleRate96k, power_fsm_));
+  EXPECT_EQ(ctrl_.GetDspPipeline().GetSampleRateHz(), kAudioSampleRate96k);
+
+  ASSERT_TRUE(ctrl_.StartStream(AudioFormat::kPcm24BitPacked,
+                                kAudioSampleRate48k, power_fsm_));
+  EXPECT_EQ(ctrl_.GetDspPipeline().GetSampleRateHz(), kAudioSampleRate48k);
+
+  ASSERT_TRUE(ctrl_.StartStream(AudioFormat::kPcm16Bit, kAudioSampleRate48k,
+                                power_fsm_));
+  EXPECT_EQ(ctrl_.GetDspPipeline().GetSampleRateHz(), kAudioSampleRate48k);
+}
+
 } // namespace
 } // namespace clak2::app

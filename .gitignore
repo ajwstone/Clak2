@@ -1,6 +1,7 @@
 **/build/
 **/build/*
 **/build_debug/
+**/build_dsp/
 **/build_host/
 **/build_san/
 **/build_cov/

@@ -12,9 +12,12 @@
 #include "clak2/common.hpp"
 #include "clak2/drv/pcm5122.hpp"
 #include "clak2/dsp/audio_tile.hpp"
+#include "clak2/dsp/bs2b_crossfeed.hpp"
+#include "clak2/dsp/dsp_chain.hpp"
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/sample_conversion.hpp"
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/pal/adc.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/pal/nvic.hpp"
@@ -27,6 +30,7 @@
 #include "clak2/pwr/power.hpp"
 #include "clak2/pwr/power_fsm.hpp"
 #include "clak2/pwr/status_led.hpp"
+#include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/telemetry.hpp"
 #include "clak2/svc/volume_controller.hpp"
 #include "clak2/target/stm32h7/diagnostics.hpp"
@@ -79,6 +83,24 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
                 clak2::PowerState::kSystemReady, false, false, 0U),
             clak2::pwr::kLedReady);
   EXPECT_EQ(clak2::dsp::SimpleDspPipeline::kUnderrunTaperFrames, 4U);
+  EXPECT_TRUE(clak2::dsp::MakeBs2bPreset(clak2::dsp::CrossfeedPreset::kDefault)
+                  .enabled);
+  EXPECT_FALSE(
+      clak2::dsp::ComputeSoftClipperCoeffs(clak2::dsp::SoftClipperParams{})
+          .enabled);
+  EXPECT_FALSE(clak2::dsp::MakeBuildDefaultDspConfig().crossfeed.enabled);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::DcBlocker>);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::Bs2bCrossfeed>);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::SoftClipper>);
+  static_assert(
+      clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::Bs2bCrossfeed,
+                           clak2::dsp::SoftClipper>::kStageCount == 3U);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::DcBlocker>);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::Bs2bCrossfeed>);
+  static_assert(clak2::dsp::DspStage<clak2::dsp::SoftClipper>);
+  static_assert(
+      clak2::dsp::DspChain<clak2::dsp::DcBlocker, clak2::dsp::Bs2bCrossfeed,
+                           clak2::dsp::SoftClipper>::kStageCount == 3U);
   EXPECT_EQ(clak2::drv::DbToPcm5122Register(0.0f), clak2::drv::kVolumeUnityReg);
   EXPECT_EQ(clak2::usb::kAlt24BitPacked, 1U);
   EXPECT_EQ(clak2::usb::AudioSystemHooks{}.context, nullptr);
@@ -86,6 +108,11 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
   EXPECT_EQ(clak2::usb::kFeedbackFifoTargetFrames96k, 192U);
   static_assert(
       clak2::pal::UartTxDriver<clak2::target::stm32h7::Stm32H7Lpuart1>);
+  static_assert(
+      clak2::pal::UartRxDriver<clak2::target::stm32h7::Stm32H7Lpuart1>);
+  clak2::dsp::DspConfig cmd_cfg{};
+  EXPECT_EQ(clak2::svc::ApplyDspCommandByte('?', cmd_cfg),
+            clak2::svc::DspCommandAction::kStatusQuery);
   EXPECT_EQ(clak2::svc::TelemetrySnapshot{}.stack_total_bytes,
             clak2::kMaxStackBytes);
   EXPECT_EQ(clak2::target::stm32h7::kStackCanaryWord, 0xDEADBEEFU);

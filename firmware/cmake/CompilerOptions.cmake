@@ -4,6 +4,30 @@ option(CLAK2_ENABLE_SANITIZERS "Enable Address and Undefined sanitizers on host"
 option(CLAK2_ENABLE_COVERAGE "Enable code coverage flags for host tests" OFF)
 option(CLAK2_ENABLE_LTO "Enable Full Link-Time Optimization on target non-Debug builds" ON)
 
+set(CLAK2_DSP_PRESET "BYPASS" CACHE STRING "Default build-time DSP crossfeed preset (BYPASS, BS2B_DEFAULT, BS2B_CMOY, BS2B_JMEIER, BS2B_ITD)")
+set_property(CACHE CLAK2_DSP_PRESET PROPERTY STRINGS BYPASS BS2B_DEFAULT BS2B_CMOY BS2B_JMEIER BS2B_ITD)
+option(CLAK2_DSP_SOFT_CLIPPER "Enable build-time soft-knee headroom clipper by default" OFF)
+
+if(CLAK2_DSP_PRESET STREQUAL "BYPASS")
+  set(CLAK2_DSP_CROSSFEED_PRESET_ID 0)
+elseif(CLAK2_DSP_PRESET STREQUAL "BS2B_DEFAULT")
+  set(CLAK2_DSP_CROSSFEED_PRESET_ID 1)
+elseif(CLAK2_DSP_PRESET STREQUAL "BS2B_CMOY")
+  set(CLAK2_DSP_CROSSFEED_PRESET_ID 2)
+elseif(CLAK2_DSP_PRESET STREQUAL "BS2B_JMEIER")
+  set(CLAK2_DSP_CROSSFEED_PRESET_ID 3)
+elseif(CLAK2_DSP_PRESET STREQUAL "BS2B_ITD")
+  set(CLAK2_DSP_CROSSFEED_PRESET_ID 4)
+else()
+  message(FATAL_ERROR "Unknown CLAK2_DSP_PRESET='${CLAK2_DSP_PRESET}'. Expected one of: BYPASS, BS2B_DEFAULT, BS2B_CMOY, BS2B_JMEIER, BS2B_ITD.")
+endif()
+
+if(CLAK2_DSP_SOFT_CLIPPER)
+  set(CLAK2_DSP_SOFT_CLIPPER_ID 1)
+else()
+  set(CLAK2_DSP_SOFT_CLIPPER_ID 0)
+endif()
+
 add_library(clak2_warnings INTERFACE)
 add_library(clak2::warnings ALIAS clak2_warnings)
 
@@ -42,6 +66,10 @@ add_library(clak2_build_options INTERFACE)
 add_library(clak2::build_options ALIAS clak2_build_options)
 
 target_compile_features(clak2_build_options INTERFACE cxx_std_23)
+target_compile_definitions(clak2_build_options INTERFACE
+  CLAK2_DSP_DEFAULT_CROSSFEED_PRESET=${CLAK2_DSP_CROSSFEED_PRESET_ID}
+  CLAK2_DSP_DEFAULT_SOFT_CLIPPER=${CLAK2_DSP_SOFT_CLIPPER_ID}
+)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(clak2_build_options INTERFACE -ffp-contract=fast)
 endif()

@@ -418,5 +418,209 @@ TEST(SimpleDspPipelineTest, UnpackAndProcessEmptyAndZeroLengthBounds) {
   EXPECT_FALSE(pipeline.IsInUnderrun());
 }
 
+TEST(SimpleDspPipelineTest, DcBlockerCoeffsScaleAcross48kAnd96k) {
+  const DcBlockerCoeffs c48 = ComputeDcBlockerCoeffs(48'000.0f);
+  const DcBlockerCoeffs c96 = ComputeDcBlockerCoeffs(96'000.0f);
+
+  EXPECT_GT(c96.alpha, c48.alpha);
+  EXPECT_LT(c96.one_minus_alpha, c48.one_minus_alpha);
+  EXPECT_NEAR(c48.alpha + c48.one_minus_alpha, 1.0f, 1e-6f);
+  EXPECT_NEAR(c96.alpha + c96.one_minus_alpha, 1.0f, 1e-6f);
+
+  // At half the cutoff-relative rate, 2x samples at 96 kHz should match 1x at
+  // 48 kHz closely.
+  DcBlocker b48;
+  DcBlocker b96;
+  std::array<StereoFrame, 4800> tile48{};
+  std::array<StereoFrame, 9600> tile96{};
+  tile48.fill(StereoFrame{.l = 0.5f, .r = -0.5f});
+  tile96.fill(StereoFrame{.l = 0.5f, .r = -0.5f});
+  b48.ProcessBlock(tile48, c48.alpha, c48.one_minus_alpha);
+  b96.ProcessBlock(tile96, c96.alpha, c96.one_minus_alpha);
+  EXPECT_NEAR(tile48.back().l, tile96.back().l, 0.005f);
+  EXPECT_NEAR(tile48.back().r, tile96.back().r, 0.005f);
+
+  // Invalid rates fall back to default alpha/one_minus_alpha.
+  const DcBlockerCoeffs c_zero = ComputeDcBlockerCoeffs(0.0f);
+  const DcBlockerCoeffs c_neg = ComputeDcBlockerCoeffs(-48'000.0f);
+  const DcBlockerCoeffs c_nan =
+      ComputeDcBlockerCoeffs(std::numeric_limits<float>::quiet_NaN());
+  EXPECT_FLOAT_EQ(c_zero.alpha, DcBlocker::kAlpha);
+  EXPECT_FLOAT_EQ(c_neg.alpha, DcBlocker::kAlpha);
+  EXPECT_FLOAT_EQ(c_nan.alpha, DcBlocker::kAlpha);
+}
+
+TEST(SimpleDspPipelineTest, MakeBuildDefaultDspConfigIsBypassOnHost) {
+  const DspConfig cfg = MakeBuildDefaultDspConfig();
+  EXPECT_FALSE(cfg.crossfeed.enabled);
+  EXPECT_FALSE(cfg.soft_clipper.enabled);
+}
+
+TEST(SimpleDspPipelineTest, DoubleBufferedConfigSwapAndSampleRateUpdate) {
+  SimpleDspPipeline pipeline;
+  pipeline.Reset();
+
+  EXPECT_EQ(pipeline.GetSampleRateHz(), kAudioSampleRate48k);
+  EXPECT_FALSE(pipeline.GetConfig().crossfeed.enabled);
+  EXPECT_FALSE(pipeline.GetConfig().soft_clipper.enabled);
+
+  // Ignore invalid zero sample rate.
+  pipeline.SetSampleRate(0U);
+  EXPECT_EQ(pipeline.GetSampleRateHz(), kAudioSampleRate48k);
+
+  // 1. Bypass block: L-only signal leaves R strictly at 0.
+  std::array<StereoFrame, 96> bypass_frames{};
+  bypass_frames.fill(StereoFrame{.l = 0.5f, .r = 0.0f});
+  std::array<SampleQ31, 192> bypass_pcm{};
+  pipeline.ProcessToQ31(bypass_frames, bypass_frames.size(), bypass_pcm);
+  EXPECT_GT(bypass_pcm[190], 0);
+  EXPECT_EQ(bypass_pcm[191], 0);
+
+  // 2. Swap to BS2B Default + SoftClipper @ 96 kHz via Configure().
+  const DspConfig active_cfg{
+      .crossfeed = MakeBs2bPreset(CrossfeedPreset::kDefault),
+      .soft_clipper = SoftClipperParams{.enabled = true},
+  };
+  pipeline.Configure(kAudioSampleRate96k, active_cfg);
+  EXPECT_EQ(pipeline.GetSampleRateHz(), kAudioSampleRate96k);
+  EXPECT_EQ(pipeline.GetConfig(), active_cfg);
+
+  // Configure with 0 sample rate preserves previous 96 kHz rate.
+  pipeline.Configure(0U, active_cfg);
+  EXPECT_EQ(pipeline.GetSampleRateHz(), kAudioSampleRate96k);
+
+  // Run steady-state L-only signal: crossfeed produces non-zero R bleed and
+  // soft clipper bounds full-scale overs below 0 dBFS.
+  std::array<StereoFrame, 96> dsp_frames{};
+  std::array<SampleQ31, 192> dsp_pcm{};
+  pipeline.Reset();
+  dsp_frames.fill(StereoFrame{.l = 1.5f, .r = 0.0f});
+  pipeline.ProcessToQ31(dsp_frames, dsp_frames.size(), dsp_pcm);
+  EXPECT_GT(dsp_pcm[191], 0);
+  const SampleQ31 max_clipped =
+      I2sQ31OutputFormatter::FormatSample(kDefaultSoftClipCeiling);
+  EXPECT_LE(dsp_pcm[0], max_clipped);
+  EXPECT_LE(dsp_pcm[190], max_clipped);
+
+  // 3. Swap back to bypass via SetConfig() and sample rate to 48 kHz.
+  pipeline.SetConfig(DspConfig{});
+  pipeline.SetSampleRate(kAudioSampleRate48k);
+  EXPECT_EQ(pipeline.GetSampleRateHz(), kAudioSampleRate48k);
+  EXPECT_FALSE(pipeline.GetConfig().crossfeed.enabled);
+  EXPECT_FALSE(pipeline.GetConfig().soft_clipper.enabled);
+
+  pipeline.Reset();
+  bypass_frames.fill(StereoFrame{.l = 0.5f, .r = 0.0f});
+  pipeline.ProcessToQ31(bypass_frames, bypass_frames.size(), bypass_pcm);
+  EXPECT_EQ(bypass_pcm[191], 0);
+}
+
+TEST(SimpleDspPipelineTest, ActiveStagesComposeCleanlyWithUnderrunTaper) {
+  SimpleDspPipeline pipeline;
+  pipeline.Configure(kAudioSampleRate48k,
+                     DspConfig{
+                         .crossfeed = MakeBs2bPreset(CrossfeedPreset::kCMoy),
+                         .soft_clipper = SoftClipperParams{.enabled = true},
+                     });
+  pipeline.Reset();
+
+  std::array<StereoFrame, 16> frames{};
+  frames.fill(StereoFrame{.l = 1.2f, .r = 0.0f});
+  std::array<SampleQ31, 32> out_pcm{};
+  out_pcm.fill(999);
+
+  pipeline.ProcessToQ31(frames, 4U, out_pcm);
+  EXPECT_TRUE(pipeline.IsInUnderrun());
+  // Valid frames produce crossfeed bleed on R and stay clamped by soft clipper.
+  const SampleQ31 max_clipped =
+      I2sQ31OutputFormatter::FormatSample(kDefaultSoftClipCeiling);
+  EXPECT_LE(out_pcm[0], max_clipped);
+  EXPECT_GT(out_pcm[7], 0);
+  // Frames 4..7 taper monotonically to 0 on both channels.
+  EXPECT_GT(out_pcm[6], out_pcm[8]);
+  EXPECT_GT(out_pcm[8], out_pcm[10]);
+  EXPECT_GT(out_pcm[10], out_pcm[12]);
+  EXPECT_GT(out_pcm[12], out_pcm[14]);
+  EXPECT_GT(out_pcm[14], 0);
+  // Frames 8..15 are exact silence.
+  for (size_t i = 16U; i < 32U; ++i) {
+    EXPECT_EQ(out_pcm[i], 0);
+  }
+}
+
+TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
+  constexpr size_t kFrames = 64U;
+  std::array<StereoFrame, kFrames> input{};
+  for (size_t i = 0U; i < kFrames; ++i) {
+    const float t = static_cast<float>(i) / 48'000.0f;
+    input[i] = StereoFrame{
+        .l = 1.25f * std::sin(2.0f * 3.14159265f * 440.0f * t),
+        .r = 0.6f * std::cos(2.0f * 3.14159265f * 1000.0f * t),
+    };
+  }
+
+  // Reference sequential execution (DcBlocker -> Bs2bCrossfeed -> SoftClipper).
+  const DcBlockerCoeffs dc_c = ComputeDcBlockerCoeffs(48'000.0f);
+  const Bs2bParams cf_p = MakeBs2bPreset(CrossfeedPreset::kDefault);
+  const Bs2bCoeffs cf_c = ComputeBs2bCoeffs(cf_p, 48'000.0f);
+  const SoftClipperParams sc_p{.enabled = true};
+  const SoftClipperCoeffs sc_c = ComputeSoftClipperCoeffs(sc_p);
+
+  std::array<StereoFrame, kFrames> seq_frames = input;
+  DcBlocker seq_dc;
+  Bs2bCrossfeed seq_cf;
+  seq_dc.ProcessBlock(seq_frames, dc_c.alpha, dc_c.one_minus_alpha);
+  seq_cf.ProcessBlock(seq_frames, cf_c);
+  SoftClipper::ProcessBlock(seq_frames, sc_c);
+
+  // Fused pipeline path must match sequential stages within 1e-6f.
+  SimpleDspPipeline fused;
+  fused.Configure(kAudioSampleRate48k,
+                  DspConfig{.crossfeed = cf_p, .soft_clipper = sc_p});
+  fused.Reset();
+  std::array<StereoFrame, kFrames> fused_frames = input;
+  std::array<SampleQ31, kFrames * 2U> fused_pcm{};
+  fused.ProcessToQ31(fused_frames, kFrames, fused_pcm);
+  for (size_t i = 0U; i < kFrames; ++i) {
+    EXPECT_NEAR(fused_frames[i].l, seq_frames[i].l, 1e-6f);
+    EXPECT_NEAR(fused_frames[i].r, seq_frames[i].r, 1e-6f);
+  }
+
+  // Crossfeed-only mode.
+  std::array<StereoFrame, kFrames> cf_only_seq = input;
+  DcBlocker cf_dc;
+  Bs2bCrossfeed cf_stage;
+  cf_dc.ProcessBlock(cf_only_seq, dc_c.alpha, dc_c.one_minus_alpha);
+  cf_stage.ProcessBlockFinite(cf_only_seq, cf_c);
+  SimpleDspPipeline cf_only;
+  cf_only.Configure(kAudioSampleRate48k,
+                    DspConfig{.crossfeed = cf_p, .soft_clipper = {}});
+  cf_only.Reset();
+  std::array<StereoFrame, kFrames> cf_only_frames = input;
+  std::array<SampleQ31, kFrames * 2U> cf_only_pcm{};
+  cf_only.ProcessToQ31(cf_only_frames, kFrames, cf_only_pcm);
+  for (size_t i = 0U; i < kFrames; ++i) {
+    EXPECT_NEAR(cf_only_frames[i].l, cf_only_seq[i].l, 1e-6f);
+    EXPECT_NEAR(cf_only_frames[i].r, cf_only_seq[i].r, 1e-6f);
+  }
+
+  // Soft-clipper-only mode.
+  std::array<StereoFrame, kFrames> sc_only_seq = input;
+  DcBlocker sc_dc;
+  sc_dc.ProcessBlock(sc_only_seq, dc_c.alpha, dc_c.one_minus_alpha);
+  SoftClipper::ProcessBlockFinite(sc_only_seq, sc_c);
+  SimpleDspPipeline sc_only;
+  sc_only.Configure(kAudioSampleRate48k,
+                    DspConfig{.crossfeed = {}, .soft_clipper = sc_p});
+  sc_only.Reset();
+  std::array<StereoFrame, kFrames> sc_only_frames = input;
+  std::array<SampleQ31, kFrames * 2U> sc_only_pcm{};
+  sc_only.ProcessToQ31(sc_only_frames, kFrames, sc_only_pcm);
+  for (size_t i = 0U; i < kFrames; ++i) {
+    EXPECT_NEAR(sc_only_frames[i].l, sc_only_seq[i].l, 1e-6f);
+    EXPECT_NEAR(sc_only_frames[i].r, sc_only_seq[i].r, 1e-6f);
+  }
+}
+
 } // namespace
 } // namespace clak2::dsp

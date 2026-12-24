@@ -84,6 +84,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Run only gain calibration and the 12-segment time-sequenced L/R routing check.",
     )
+    parser.add_argument(
+        "--dsp-check",
+        action="store_true",
+        help="Run gain calibration followed by DSP crossfeed selectivity/parity and soft-clipper checks.",
+    )
     return parser.parse_args()
 
 
@@ -559,6 +564,152 @@ def run_lr_sequence(play_dev: str, cap_dev: str, amp: float) -> bool:
     return all_ok
 
 
+def measure_tone_bin_db(samples_1d: np.ndarray, fs: int, freq_hz: float) -> float:
+    """Measures peak bin power near freq_hz in dBFS using a Blackman-Harris window."""
+    n = samples_1d.size
+    if n <= 0 or fs <= 0:
+        return -240.0
+    x_ac = samples_1d.astype(np.float64, copy=False) - float(np.mean(samples_1d))
+    win = signal.windows.blackmanharris(n)
+    cg = float(np.sum(win)) / 2.0
+    if cg <= 0.0:
+        return -240.0
+    spec = np.fft.rfft(x_ac * win)
+    pwr = (np.abs(spec) / cg) ** 2
+    freqs = np.fft.rfftfreq(n, 1.0 / fs)
+    bw_hz = max(5.0, freq_hz * 0.005)
+    mask = (freqs >= freq_hz - bw_hz) & (freqs <= freq_hz + bw_hz)
+    if np.any(mask):
+        peak_pwr = float(np.max(pwr[mask]))
+    else:
+        k_near = int(np.clip(round(freq_hz * n / fs), 0, pwr.size - 1))
+        peak_pwr = float(pwr[k_near])
+    return 10.0 * math.log10(max(peak_pwr, 1e-24))
+
+
+def run_dsp_check(
+    playback_dev: str,
+    capture_dev: str,
+    level_dbfs: float,
+    telem_before: dict[str, Any] | None,
+) -> bool:
+    """Verifies DSP crossfeed selectivity/parity (Part A) and soft-clipper knee (Part B)."""
+    all_ok = True
+
+    # Part A: Crossfeed selectivity & 48k/96k parity
+    print(f"\n=== DSP Check Part A: Crossfeed Selectivity & 48k/96k Parity ({level_dbfs:.1f} dBFS) ===")
+    amp_a = 10.0 ** (level_dbfs / 20.0)
+    dur_a_s = 2.0
+    bleed_100hz_by_rate: dict[int, float] = {}
+
+    for play_rate, fmt, cap_rate in ((96000, "S24_3LE", 96000), (48000, "S24_3LE", 48000)):
+        n_a = int(play_rate * dur_a_s)
+        t_a = np.arange(n_a, dtype=np.float64) / play_rate
+        zeros_a = np.zeros(n_a, dtype=np.float64)
+        bleed_by_freq: dict[float, float] = {}
+
+        for freq_hz in (100.0, 8000.0):
+            l_sig = apply_fade_1d(amp_a * np.sin(2.0 * math.pi * freq_hz * t_a), play_rate)
+            wf_lr = np.column_stack((l_sig, zeros_a))
+            rec = play_and_record(playback_dev, capture_dev, fmt, play_rate, wf_lr, cap_rate)
+            s0, s1 = find_active_region(rec, cap_rate, dur_a_s)
+            l_db = measure_tone_bin_db(rec[s0:s1, 0], cap_rate, freq_hz)
+            r_db = measure_tone_bin_db(rec[s0:s1, 1], cap_rate, freq_hz)
+            bleed_db = r_db - l_db
+            bleed_by_freq[freq_hz] = bleed_db
+            print(
+                f"  {play_rate} Hz {fmt} L-only {freq_hz:6.1f} Hz: "
+                f"L={l_db:6.2f} dBFS, R={r_db:6.2f} dBFS, bleed={bleed_db:+6.2f} dB"
+            )
+
+        bleed_100 = bleed_by_freq[100.0]
+        bleed_8k = bleed_by_freq[8000.0]
+        bleed_100hz_by_rate[play_rate] = bleed_100
+        sel_db = bleed_100 - bleed_8k
+        ok_range = -14.0 <= bleed_100 <= -2.0
+        ok_sel = sel_db >= 10.0
+        all_ok &= ok_range and ok_sel
+        print(
+            f"  {play_rate} Hz summary: bleed_100hz={bleed_100:+.2f} dB ([-14.0, -2.0] -> "
+            f"{'PASS' if ok_range else 'FAIL'}), selectivity(100Hz-8kHz)={sel_db:+.2f} dB (>= 10.0 -> "
+            f"{'PASS' if ok_sel else 'FAIL'})"
+        )
+
+    parity_diff = abs(bleed_100hz_by_rate[96000] - bleed_100hz_by_rate[48000])
+    ok_parity = parity_diff <= 0.5
+    all_ok &= ok_parity
+    print(
+        f"  48k/96k parity: |{bleed_100hz_by_rate[96000]:+.2f} - {bleed_100hz_by_rate[48000]:+.2f}| = "
+        f"{parity_diff:.3f} dB (<= 0.50 -> {'PASS' if ok_parity else 'FAIL'})"
+    )
+
+    # Part B: Soft-clipper linearity vs. knee compression (96 kHz S24_3LE)
+    print("\n=== DSP Check Part B: Soft-Clipper Linearity vs. Knee Compression (96 kHz S24_3LE) ===")
+    if telem_before is not None:
+        vol = telem_before.get("vol", 255)
+        if vol is not None and vol <= 55:
+            print(
+                f"  [WARN] DAC volume (vol={vol} <= 55) is near unity; "
+                "ALC892 Line-In may clip before the soft clipper!"
+            )
+
+    dur_b_s = 3.0
+    low_dbfs = -12.0
+    high_dbfs = -0.2
+    amp_low = 10.0 ** (low_dbfs / 20.0)
+    amp_high = 10.0 ** (high_dbfs / 20.0)
+
+    sig_low = make_sine(96000, dur_b_s, amp_low, 997.0, amp_low, 997.0)
+    rec_low = play_and_record(playback_dev, capture_dev, "S24_3LE", 96000, sig_low, 96000)
+    s0_l, s1_l = find_active_region(rec_low, 96000, dur_b_s)
+    seg_low = rec_low[s0_l:s1_l]
+
+    sig_high = make_sine(96000, dur_b_s, amp_high, 997.0, amp_high, 997.0)
+    rec_high = play_and_record(playback_dev, capture_dev, "S24_3LE", 96000, sig_high, 96000)
+    s0_h, s1_h = find_active_region(rec_high, 96000, dur_b_s)
+    seg_high = rec_high[s0_h:s1_h]
+
+    for ch, name in enumerate(("L", "R")):
+        m_low = analyze_tone(seg_low[:, ch], 96000, 997.0)
+        m_high = analyze_tone(seg_high[:, ch], 96000, 997.0)
+
+        low_fund_db = float(m_low["fund_rms_dbfs"])
+        high_fund_db = float(m_high["fund_rms_dbfs"])
+        expected_high_db = low_fund_db + (high_dbfs - low_dbfs)
+        gain_drop_db = expected_high_db - high_fund_db
+        h2_high = float(m_high["h2_db"])
+        h3_high = float(m_high["h3_db"])
+        h3_low = float(m_low["h3_db"])
+
+        ok_low = (m_low["thd_db"] < -68.0) and (m_low["glitches_10ms"] == 0)
+        ok_drop = 0.02 <= gain_drop_db <= 0.15
+        ok_h3 = (
+            (-52.0 <= h3_high <= -42.0)
+            and ((h3_high - h3_low) >= 20.0)
+            and ((h3_high - h2_high) >= 15.0)
+        )
+        ok_high = ok_drop and ok_h3 and (m_high["glitches_10ms"] == 0)
+        all_ok &= ok_low and ok_high
+
+        print(
+            f"  {name} below-knee ({low_dbfs:.1f} dBFS): fund={low_fund_db:.2f} dBFS, "
+            f"THD={m_low['thd_db']:.2f} dB ({m_low['thd_pct']:.4f}%, H2={m_low['h2_db']:.1f}, "
+            f"H3={m_low['h3_db']:.1f}), pk={m_low['peak_dbfs']:.2f} dBFS, clip={m_low['clipped']}, "
+            f"glitches={m_low['glitches_10ms']} -> {'PASS' if ok_low else 'FAIL'}"
+        )
+        print(
+            f"  {name} above-knee ({high_dbfs:.1f} dBFS): fund={high_fund_db:.2f} dBFS "
+            f"(expected={expected_high_db:.2f} dBFS, gain_drop={gain_drop_db:+.3f} dB [0.02, 0.15]), "
+            f"THD={m_high['thd_db']:.2f} dB ({m_high['thd_pct']:.4f}%, H2={h2_high:.1f}, "
+            f"H3={h3_high:.1f} [-52, -42], dH3={h3_high - h3_low:+.1f} >= 20, "
+            f"H3-H2={h3_high - h2_high:+.1f} >= 15), "
+            f"pk={m_high['peak_dbfs']:.2f} dBFS, clip={m_high['clipped']}, "
+            f"glitches={m_high['glitches_10ms']} -> {'PASS' if ok_high else 'FAIL'}"
+        )
+
+    return all_ok
+
+
 def main() -> int:
     args = parse_args()
     cap_card = str(args.capture_card)
@@ -627,6 +778,22 @@ def main() -> int:
                 break
             cap_gain = new_gain
             run_cmd(["amixer", "-c", cap_card, "sset", "Capture,0", f"{cap_gain}", "cap"])
+
+        if args.dsp_check:
+            dsp_ok = run_dsp_check(play_dev, cap_dev, level_dbfs, telem_before)
+            telem_after = read_telemetry()
+            if telem_after:
+                print("\n=== Telemetry After (--dsp-check) ===")
+                print(
+                    f"  dma_cyc={telem_after.get('dma_cyc')} "
+                    f"isr_cyc={telem_after.get('isr_cyc')} "
+                    f"usb_cyc={telem_after.get('usb_cyc')} "
+                    f"stk_used={telem_after.get('stk_used')}"
+                )
+            else:
+                print("\n=== Telemetry After (--dsp-check): unavailable (ST-LINK/LPUART1 disconnected) ===")
+            print(f"\n=== DSP CHECK {'PASSED' if dsp_ok else 'FAILED'} ===")
+            return 0 if dsp_ok else 3
 
         # Time-sequenced L/R check (runs in both --lr-only and full modes)
         print(f"\n=== 2. Time-Sequenced L/R Channel Routing ({level_dbfs:.1f} dBFS) ===")

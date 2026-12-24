@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "clak2/pal/uart.hpp"
@@ -38,6 +39,10 @@ public:
   /// into the LPUART1 TX FIFO without blocking.
   void PumpTx() noexcept;
 
+  /// @brief Non-blocking single-byte read from the LPUART1 RX FIFO. Clears
+  /// sticky ORE/FE/NE error flags so reception stays alive across glitches.
+  [[nodiscard]] std::optional<uint8_t> TryReadByte() const noexcept;
+
   [[nodiscard]] bool IsTxBusy() const noexcept;
 
   [[nodiscard]] bool IsInitialized() const noexcept;
@@ -51,5 +56,6 @@ private:
 };
 
 static_assert(pal::UartTxDriver<Stm32H7Lpuart1>);
+static_assert(pal::UartRxDriver<Stm32H7Lpuart1>);
 
 } // namespace clak2::target::stm32h7

@@ -1,6 +1,7 @@
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,6 +24,42 @@ namespace {
 
 } // namespace
 
+void SimpleDspPipeline::PublishCompiledCoeffs() noexcept {
+  const auto active = active_slot_.load(std::memory_order_relaxed);
+  const auto next = static_cast<uint8_t>(active ^ 1U);
+  const auto rate_f = static_cast<float>(sample_rate_hz_);
+
+  const Chain::ParamsTuple params{
+      DcBlockerParams{},
+      current_config_.crossfeed,
+      current_config_.soft_clipper,
+  };
+  coeff_slots_[next] = Chain::CompileCoeffs(params, rate_f);
+  active_slot_.store(next, std::memory_order_release);
+}
+
+void SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
+  if (sample_rate_hz == 0U) {
+    return;
+  }
+  sample_rate_hz_ = sample_rate_hz;
+  PublishCompiledCoeffs();
+}
+
+void SimpleDspPipeline::SetConfig(const DspConfig &config) noexcept {
+  current_config_ = config;
+  PublishCompiledCoeffs();
+}
+
+void SimpleDspPipeline::Configure(uint32_t sample_rate_hz,
+                                  const DspConfig &config) noexcept {
+  if (sample_rate_hz != 0U) {
+    sample_rate_hz_ = sample_rate_hz;
+  }
+  current_config_ = config;
+  PublishCompiledCoeffs();
+}
+
 CLAK2_HOT_DSP void
 SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
                                 size_t valid_frames,
@@ -33,8 +70,10 @@ SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
     return;
   }
 
+  const auto &coeffs =
+      coeff_slots_[active_slot_.load(std::memory_order_acquire)];
   const size_t clamped_valid = std::min(valid_frames, target_frames);
-  dc_blocker_.ProcessBlock(frames.subspan(0U, clamped_valid));
+  chain_.ProcessBlock(frames.subspan(0U, clamped_valid), coeffs);
 
   if (clamped_valid == target_frames) {
     last_output_frame_ = frames[target_frames - 1U];

@@ -92,6 +92,7 @@ public:
     const AudioPlaybackProfile &profile = profile_opt->get();
     usb_source_.ClearFifo();
 
+    dsp_.SetSampleRate(profile.sample_rate_hz);
     dsp_.Reset();
     last_fifo_frames_.store(0U, std::memory_order_relaxed);
     active_profile_.store(&profile, std::memory_order_release);

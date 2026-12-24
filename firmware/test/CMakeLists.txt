@@ -3,9 +3,12 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 set(CLAK2_TEST_DSP_SOURCES
   dsp/test_audio_profile.cpp
   dsp/test_audio_tile.cpp
+  dsp/test_bs2b_crossfeed.cpp
+  dsp/test_dsp_chain.cpp
   dsp/test_fast_math.cpp
   dsp/test_sample_conversion.cpp
   dsp/test_simple_dsp_pipeline.cpp
+  dsp/test_soft_clipper.cpp
 )
 
 set(CLAK2_TEST_PAL_SOURCES
@@ -16,6 +19,7 @@ set(CLAK2_TEST_PAL_SOURCES
 set(CLAK2_TEST_DRV_PWR_SVC_SOURCES
   drv/test_pcm5122.cpp
   pwr/test_power_fsm.cpp
+  svc/test_dsp_command.cpp
   svc/test_telemetry.cpp
   svc/test_volume_controller.cpp
 )

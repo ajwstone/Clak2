@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "clak2/bsp/board_config.hpp"
@@ -58,13 +59,14 @@ void Stm32H7Lpuart1::Initialize() noexcept {
     LL_LPUART_SetPrescaler(LPUART1, LL_LPUART_PRESCALER_DIV1);
     LL_LPUART_SetBaudRate(LPUART1, bsp::kLpuart1KernelClockHz,
                           LL_LPUART_PRESCALER_DIV1, bsp::kLpuart1BaudRate);
-    LL_LPUART_SetTransferDirection(LPUART1, LL_LPUART_DIRECTION_TX);
+    LL_LPUART_SetTransferDirection(LPUART1, LL_LPUART_DIRECTION_TX_RX);
     LL_LPUART_EnableFIFO(LPUART1);
     LL_LPUART_Enable(LPUART1);
 
     constexpr uint32_t kTeAckSpinLimit = 100'000U;
     for (uint32_t spin = 0U; spin < kTeAckSpinLimit; ++spin) {
-      if (LL_LPUART_IsActiveFlag_TEACK(LPUART1) != 0U) {
+      if (LL_LPUART_IsActiveFlag_TEACK(LPUART1) != 0U &&
+          LL_LPUART_IsActiveFlag_REACK(LPUART1) != 0U) {
         break;
       }
     }
@@ -110,6 +112,24 @@ void Stm32H7Lpuart1::PumpTx() noexcept {
     --tx_count_;
     ++sent;
   }
+}
+
+std::optional<uint8_t> Stm32H7Lpuart1::TryReadByte() const noexcept {
+  if (!initialized_) {
+    return std::nullopt;
+  }
+
+  if constexpr (kIsArmTarget) {
+#if CLAK2_ARM_TARGET
+    LL_LPUART_ClearFlag_ORE(LPUART1);
+    LL_LPUART_ClearFlag_FE(LPUART1);
+    LL_LPUART_ClearFlag_NE(LPUART1);
+    if (LL_LPUART_IsActiveFlag_RXNE_RXFNE(LPUART1) != 0U) {
+      return LL_LPUART_ReceiveData8(LPUART1);
+    }
+#endif
+  }
+  return std::nullopt;
 }
 
 bool Stm32H7Lpuart1::IsTxBusy() const noexcept { return tx_count_ > 0U; }
