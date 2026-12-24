@@ -97,7 +97,7 @@ NVIC_PRIORITY_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # Conservative Cortex-M7 lazy-FPU hardware exception stacking frame (bytes)
 EXCEPTION_FRAME_BYTES = 104
 
-MAX_FLASH_BYTES = 131072
+MAX_FLASH_BYTES = 114688
 MAX_ITCM_BYTES = 65536
 MAX_AXI_RO_BYTES = 65536
 AXISRAM_RO_ADDR = 0x24000000

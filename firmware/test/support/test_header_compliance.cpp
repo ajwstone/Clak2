@@ -21,6 +21,7 @@
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/adc.hpp"
 #include "clak2/pal/dma.hpp"
+#include "clak2/pal/flash_nvm.hpp"
 #include "clak2/pal/nvic.hpp"
 #include "clak2/pal/sai.hpp"
 #include "clak2/pal/spi.hpp"
@@ -33,10 +34,12 @@
 #include "clak2/pwr/power_fsm.hpp"
 #include "clak2/pwr/status_led.hpp"
 #include "clak2/svc/dsp_command.hpp"
+#include "clak2/svc/preset_nvm_store.hpp"
 #include "clak2/svc/telemetry.hpp"
 #include "clak2/svc/volume_controller.hpp"
 #include "clak2/svc/webusb_protocol.hpp"
 #include "clak2/target/stm32h7/diagnostics.hpp"
+#include "clak2/target/stm32h7/flash_nvm.hpp"
 #include "clak2/target/stm32h7/lpuart.hpp"
 #include "clak2/usb/audio_callbacks.hpp"
 #include "clak2/usb/audio_source.hpp"
@@ -120,6 +123,9 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
       clak2::pal::UartRxDriver<clak2::target::stm32h7::Stm32H7Lpuart1>);
   static_assert(
       clak2::pal::VendorBulkTransport<clak2::usb::TinyUsbVendorBulkDriver>);
+  static_assert(
+      clak2::pal::FlashNvmDriver<clak2::target::stm32h7::Stm32H7FlashNvm>);
+  EXPECT_EQ(clak2::svc::kNvmSlotsPerSector, 64U);
   EXPECT_EQ(clak2::svc::kWebUsbProtoVer, 1U);
   clak2::dsp::DspConfig cmd_cfg{};
   EXPECT_EQ(clak2::svc::ApplyDspCommandByte('?', cmd_cfg),

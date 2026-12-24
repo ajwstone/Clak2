@@ -749,6 +749,120 @@ TEST(WebUsbProtocolTest, NvmSaveReturnsNotSupportedAndRejectsNonEmptyPayload) {
   EXPECT_EQ(err.payload[0], static_cast<uint8_t>(WebUsbStatus::kBadLen));
 }
 
+TEST(WebUsbProtocolTest, NvmSaveWithCallbackForwardsStatusWritesAndErases) {
+  struct NvmCallbackSpy {
+    NvmSaveOutcome outcome{};
+    dsp::DspConfig captured_cfg{};
+    uint32_t call_count{0U};
+  };
+
+  const auto on_nvm_save =
+      +[](void *ctx, const dsp::DspConfig &cfg) noexcept -> NvmSaveOutcome {
+    auto *spy = static_cast<NvmCallbackSpy *>(ctx);
+    spy->captured_cfg = cfg;
+    ++spy->call_count;
+    return spy->outcome;
+  };
+
+  MockVendorBulkTransport transport{};
+  dsp::SimpleDspPipeline dsp{};
+  dsp::DspConfig custom_cfg{};
+  custom_cfg.crossfeed = dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kJMeier);
+  custom_cfg.soft_clipper.enabled = true;
+  custom_cfg.eq.enabled = true;
+  custom_cfg.eq.preamp_db = -3.5f;
+  custom_cfg.eq.bands[2] = dsp::SvfBandParams{
+      .type = dsp::SvfFilterType::kBell,
+      .freq_hz = 2000.0f,
+      .q = 1.50f,
+      .gain_db = 4.0f,
+  };
+  dsp.SetConfig(custom_cfg);
+
+  const WebUsbInfoSnapshot info{.flags = kWebUsbFlagHasNvm};
+  WebUsbDspService svc{};
+  NvmCallbackSpy spy{};
+  const NvmSaveCallback cb{.ctx = &spy, .fn = on_nvm_save};
+
+  struct Case {
+    WebUsbStatus status;
+    uint32_t writes;
+    uint32_t erases;
+    uint16_t seq;
+  };
+
+  const std::array<Case, 4> cases{{
+      {.status = WebUsbStatus::kOk, .writes = 1U, .erases = 0U, .seq = 510U},
+      {.status = WebUsbStatus::kNoChange,
+       .writes = 1U,
+       .erases = 0U,
+       .seq = 511U},
+      {.status = WebUsbStatus::kRateLimited,
+       .writes = 65U,
+       .erases = 2U,
+       .seq = 512U},
+      {.status = WebUsbStatus::kFlashError,
+       .writes = 129U,
+       .erases = 4U,
+       .seq = 513U},
+  }};
+
+  for (size_t i = 0U; i < cases.size(); ++i) {
+    spy.outcome = NvmSaveOutcome{
+        .status = cases[i].status,
+        .writes = cases[i].writes,
+        .erases = cases[i].erases,
+    };
+    transport.tx_log.clear();
+    transport.rx_queue = MakeFrame(WebUsbOpcode::kNvmSave, cases[i].seq);
+    svc.Poll(transport, dsp, info, cb);
+
+    const auto rsp = DecodeSingleFrame(transport.tx_log);
+    EXPECT_EQ(rsp.opcode, WebUsbOpcode::kNvmSave);
+    EXPECT_EQ(rsp.seq, cases[i].seq);
+    ASSERT_EQ(rsp.payload.size(), kWebUsbNvmSaveRspBytes);
+    EXPECT_EQ(rsp.payload[0], static_cast<uint8_t>(cases[i].status));
+    EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 1U), cases[i].writes);
+    EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 5U), cases[i].erases);
+    EXPECT_EQ(spy.call_count, static_cast<uint32_t>(i + 1U));
+    EXPECT_EQ(spy.captured_cfg, custom_cfg);
+  }
+
+  // Non-empty payload still returns kBadLen without invoking callback.
+  transport.tx_log.clear();
+  const std::array<uint8_t, 1> non_empty{0x01U};
+  transport.rx_queue = MakeFrame(WebUsbOpcode::kNvmSave, 514U, non_empty);
+  svc.Poll(transport, dsp, info, cb);
+  const auto err = DecodeSingleFrame(transport.tx_log);
+  ASSERT_EQ(err.payload.size(), 1U);
+  EXPECT_EQ(err.payload[0], static_cast<uint8_t>(WebUsbStatus::kBadLen));
+  EXPECT_EQ(spy.call_count, 4U);
+}
+
+TEST(WebUsbProtocolTest, GetInfoReportsHasNvmFlagBit) {
+  MockVendorBulkTransport transport{};
+  dsp::SimpleDspPipeline dsp{};
+  WebUsbDspService svc{};
+
+  const WebUsbInfoSnapshot info{
+      .flags = kWebUsbFlagHasNvm,
+      .nvm_writes = 65U,
+      .nvm_erases = 2U,
+  };
+  transport.rx_queue = MakeFrame(WebUsbOpcode::kGetInfo, 520U);
+  svc.Poll(transport, dsp, info);
+
+  const auto rsp = DecodeSingleFrame(transport.tx_log);
+  EXPECT_EQ(rsp.opcode, WebUsbOpcode::kGetInfo);
+  EXPECT_EQ(rsp.seq, 520U);
+  ASSERT_EQ(rsp.payload.size(), kWebUsbInfoPayloadBytes);
+  const uint16_t flags = webusb_detail::ReadLeU16(rsp.payload, 2U);
+  EXPECT_NE(flags & kWebUsbFlagHasNvm, 0U);
+  EXPECT_EQ(flags, kWebUsbFlagHasNvm);
+  EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 36U), 65U);
+  EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 40U), 2U);
+}
+
 TEST(WebUsbProtocolTest, UnknownOpcodeReturnsUnknownOpStatus) {
   MockVendorBulkTransport transport{};
   dsp::SimpleDspPipeline dsp{};

@@ -98,9 +98,10 @@ void ConfigureMpu5Regions() noexcept {
                       ARM_MPU_RASR(1U, ARM_MPU_AP_NONE, 0U, 1U, 0U, 0U, 0x87U,
                                    ARM_MPU_REGION_SIZE_4GB));
 
-  // Region 1: 128 KB internal Flash (Write-Through, Privileged RO, Exec).
+  // Region 1: 112 KB internal Flash Sectors 0..13 (Write-Through, PRIV_RO,
+  // Exec). SRD = 0x80 disables subregion 7 (Sectors 14-15 @ 0x0801C000).
   ARM_MPU_SetRegionEx(1U, ARM_MPU_RBAR(1U, 0x08000000UL),
-                      ARM_MPU_RASR(0U, ARM_MPU_AP_PRO, 0U, 0U, 1U, 0U, 0x00U,
+                      ARM_MPU_RASR(0U, ARM_MPU_AP_PRO, 0U, 0U, 1U, 0U, 0x80U,
                                    ARM_MPU_REGION_SIZE_128KB));
 
   // Region 2: 1 KB DTCM stack overflow guard at 0x20000000 (NO_ACCESS, XN).
@@ -128,6 +129,12 @@ void ConfigureMpu5Regions() noexcept {
   ARM_MPU_SetRegionEx(6U, ARM_MPU_RBAR(6U, 0x2001C000UL),
                       ARM_MPU_RASR(1U, ARM_MPU_AP_PRO, 1U, 0U, 0U, 0U, 0x00U,
                                    ARM_MPU_REGION_SIZE_8KB));
+
+  // Region 7: 16 KB NVM Flash Sectors 14-15 (0x0801C000..0x0801FFFF, Normal
+  // Non-Cacheable, RW, XN) for 128-bit AXI Flash programming & clean readback.
+  ARM_MPU_SetRegionEx(7U, ARM_MPU_RBAR(7U, 0x0801C000UL),
+                      ARM_MPU_RASR(1U, ARM_MPU_AP_FULL, 1U, 0U, 0U, 0U, 0x00U,
+                                   ARM_MPU_REGION_SIZE_16KB));
 
   ARM_MPU_Enable(MPU_CTRL_PRIVDEFENA_Msk);
   __DSB();

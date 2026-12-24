@@ -759,6 +759,9 @@
     BAD_LEN: 0x01,
     BAD_ARG: 0x02,
     UNKNOWN_OP: 0x03,
+    NO_CHANGE: 0x04,
+    RATE_LIMITED: 0x05,
+    FLASH_ERROR: 0x06,
     NOT_SUPPORTED: 0xFE,
   });
 
@@ -1371,13 +1374,27 @@
         showToast("Persistent NVM save arrives in Wave 4", "warn", 4500);
         return;
       }
-      if (status === STATUS.OK && rsp.length === 9) {
+      if (rsp.length === 9) {
         const view = new DataView(rsp.buffer, rsp.byteOffset, 9);
         const writes = view.getUint32(1, true);
         const erases = view.getUint32(5, true);
         el.telNvm.textContent = `${writes}W / ${erases}E`;
-        showToast(`Saved DSP config to DAC NVM (${writes}W / ${erases}E).`, "ok");
-        return;
+        if (status === STATUS.OK) {
+          showToast(`Saved to DAC Flash (${writes}W / ${erases}E).`, "ok");
+          return;
+        }
+        if (status === STATUS.NO_CHANGE) {
+          showToast(`Already saved (0 Flash writes — ${writes}W / ${erases}E).`, "ok");
+          return;
+        }
+        if (status === STATUS.RATE_LIMITED) {
+          showToast("Cooldown active — wait 2s before saving again.", "warn");
+          return;
+        }
+        if (status === STATUS.FLASH_ERROR) {
+          showToast("Flash write error while saving preset.", "err");
+          return;
+        }
       }
       showToast(`NVM_SAVE returned status 0x${status.toString(16)}`, "err");
     } catch (err) {

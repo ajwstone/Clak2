@@ -51,7 +51,12 @@ STATUS_OK = 0x00
 STATUS_BAD_LEN = 0x01
 STATUS_BAD_ARG = 0x02
 STATUS_UNKNOWN_OP = 0x03
+STATUS_NO_CHANGE = 0x04
+STATUS_RATE_LIMITED = 0x05
+STATUS_FLASH_ERROR = 0x06
 STATUS_NOT_SUPPORTED = 0xFE
+
+FLAG_HAS_NVM = 0x0001
 
 INFO_PAYLOAD_BYTES = 44
 DSP_CONFIG_BYTES = 88
@@ -151,6 +156,13 @@ class UsbDevfsDevice:
         if self.fd >= 0:
             os.close(self.fd)
             self.fd = -1
+
+    def reopen(self, dev_node: Path) -> None:
+        self.close()
+        self.dev_node = dev_node
+        self.fd = os.open(str(dev_node), os.O_RDWR)
+        self.claimed_interfaces.clear()
+        self._seq = 0
 
     def claim_interface(self, interface: int) -> None:
         arg = ctypes.c_uint(interface)
@@ -351,9 +363,13 @@ def test_2_get_info(dev: UsbDevfsDevice) -> dict[str, int]:
     assert info["max_bands"] == EXPECTED_MAX_BANDS, f"max_bands={info['max_bands']}"
     fw = (info["fw_major"], info["fw_minor"], info["fw_patch"])
     assert fw == EXPECTED_FW_VERSION, f"fw_ver={fw}, expected {EXPECTED_FW_VERSION}"
+    assert (info["flags"] & FLAG_HAS_NVM) != 0, (
+        f"Expected FLAG_HAS_NVM (0x{FLAG_HAS_NVM:04X}) in flags=0x{info['flags']:04X}"
+    )
     print(
         "[PASS] Test 2: GET_INFO "
-        f"fw={fw[0]}.{fw[1]}.{fw[2]} proto={info['proto_ver']} bands={info['max_bands']} | "
+        f"fw={fw[0]}.{fw[1]}.{fw[2]} proto={info['proto_ver']} bands={info['max_bands']} "
+        f"flags=0x{info['flags']:04X} | "
         f"sample_rate_hz={info['sample_rate_hz']} streaming={info['streaming']} vol_reg=0x{info['vol_reg']:02X} "
         f"dma_cyc={info['dma_cyc']} isr_cyc={info['isr_cyc']} usb_cyc={info['usb_cyc']} "
         f"stk_used={info['stk_used']} underruns={info['underruns']} "
@@ -419,11 +435,6 @@ def test_3_dsp_protocol(dev: UsbDevfsDevice, orig_cfg: bytes) -> None:
         assert btype == 0 and gain_x10 == 0, f"RESET_DSP band {idx} not reset: type={btype}, gain_x10={gain_x10}"
     assert dev.xfer_frame(OP_GET_DSP_CONFIG) == reset_rsp[1:], "GET_DSP_CONFIG mismatch after RESET_DSP"
 
-    # NVM_SAVE (0x10 -> 0xFE)
-    nvm_rsp = dev.xfer_frame(OP_NVM_SAVE)
-    assert len(nvm_rsp) == NVM_SAVE_RSP_BYTES, f"NVM_SAVE rsp len={len(nvm_rsp)}"
-    assert nvm_rsp[0] == STATUS_NOT_SUPPORTED, f"NVM_SAVE status=0x{nvm_rsp[0]:02X}, expected 0xFE"
-
     # Unknown opcode (0x7F -> 0x03)
     unk_rsp = dev.xfer_frame(OP_UNKNOWN_TEST)
     assert unk_rsp == bytes([STATUS_UNKNOWN_OP]), f"Unknown op rsp={unk_rsp.hex()}, expected 03"
@@ -443,7 +454,7 @@ def test_3_dsp_protocol(dev: UsbDevfsDevice, orig_cfg: bytes) -> None:
     recovery_info = decode_info(dev.xfer_frame(OP_GET_INFO))
     assert recovery_info["proto_ver"] == WEBUSB_PROTO_VER
 
-    print("[PASS] Test 3: GET/SET_DSP_CONFIG clamping, SET_GLOBAL, SET_EQ_BAND, RESET_DSP, NVM_SAVE(0xFE), unknown op(0x03), bad CRC recovery")
+    print("[PASS] Test 3: GET/SET_DSP_CONFIG clamping, SET_GLOBAL, SET_EQ_BAND, RESET_DSP, unknown op(0x03), bad CRC recovery")
 
 
 def find_clak2_alsa_hw() -> str:
@@ -551,6 +562,224 @@ def test_4_concurrent_audio(dev: UsbDevfsDevice) -> None:
             tmp_path.unlink(missing_ok=True)
 
 
+def reopen_clak2_after_reset(dev: UsbDevfsDevice, timeout_s: float = 6.0) -> str:
+    """Polls sysfs for cafe:4010 re-enumeration, reopens usbdevfs, and claims Interface 2."""
+    deadline = time.monotonic() + timeout_s
+    last_err: Exception | None = None
+    while time.monotonic() < deadline:
+        try:
+            new_node, new_desc = find_clak2_usbdevfs_path()
+            if not new_node.exists():
+                time.sleep(0.1)
+                continue
+            dev.reopen(new_node)
+            dev.claim_interface(ITF_VENDOR_WEBUSB)
+            return new_desc
+        except (FileNotFoundError, PermissionError, OSError) as exc:
+            last_err = exc
+            dev.close()
+            time.sleep(0.1)
+    raise TimeoutError(f"CLAK2 ({USB_VID}:{USB_PID}) did not re-enumerate within {timeout_s:.1f}s: {last_err}")
+
+
+def hardware_reset_stm32_via_openocd() -> None:
+    """Triggers a hardware reset on STM32H7B0 via OpenOCD ST-LINK."""
+    if shutil.which("openocd") is None:
+        raise RuntimeError("`openocd` not found on PATH; cannot perform hardware reset in Test 5")
+    proc = subprocess.run(
+        ["openocd", "-f", "interface/stlink.cfg", "-f", "target/stm32h7x.cfg", "-c", "init; reset run; exit"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+        timeout=15.0,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"OpenOCD reset failed (rc={proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
+        )
+
+
+def test_5_nvm_persistence_and_guardrails(dev: UsbDevfsDevice) -> None:
+    tmp_path: Path | None = None
+    aplay_proc: subprocess.Popen[str] | None = None
+    cleaned_up = False
+    streaming_active = False
+    uruns_start = 0
+    urun_delta_str = "n/a"
+
+    preset_bands = [
+        (2, 120, 71, 40),    # Band 0: LowShelf 120 Hz, Q=0.71, +4.0 dB
+        (1, 1000, 141, -30), # Band 1: Bell 1000 Hz, Q=1.41, -3.0 dB
+        (3, 6000, 71, -45),  # Band 2: HighShelf 6000 Hz, Q=0.71, -4.5 dB
+    ] + [(0, 1000, 100, 0)] * (EXPECTED_MAX_BANDS - 3)
+    preset_cfg = encode_dsp_config(
+        crossfeed=1,      # BS2B Default
+        soft_clipper=1,   # ON
+        eq_enabled=1,     # ON
+        preamp_x10=-35,   # -3.5 dB
+        bands=preset_bands,
+    )
+
+    try:
+        # Step 5a: Optional background 96 kHz S24_3LE silence stream
+        if shutil.which("aplay") is not None:
+            try:
+                hw_dev = find_clak2_alsa_hw()
+            except (RuntimeError, LookupError):
+                hw_dev = None
+            if hw_dev is not None:
+                silence_bytes = b"\x00" * (96000 * 2 * 3 * 5)  # 5.0 s stereo S24_3LE
+                with tempfile.NamedTemporaryFile(prefix="clak2_nvm_96k_", suffix=".raw", delete=False) as tf:
+                    tf.write(silence_bytes)
+                    tmp_path = Path(tf.name)
+                aplay_proc = subprocess.Popen(
+                    ["aplay", "-q", "-D", hw_dev, "-t", "raw", "-f", "S24_3LE", "-r", "96000", "-c", "2", str(tmp_path)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                deadline = time.monotonic() + 1.2
+                entered_stream = False
+                while time.monotonic() < deadline:
+                    info = decode_info(dev.xfer_frame(OP_GET_INFO))
+                    if info["streaming"] == 1 and info["sample_rate_hz"] == 96000:
+                        entered_stream = True
+                        break
+                    time.sleep(0.05)
+                if not entered_stream:
+                    raise AssertionError("Device did not enter 96 kHz streaming in Step 5a")
+                time.sleep(0.5)
+                info_5a = decode_info(dev.xfer_frame(OP_GET_INFO))
+                assert info_5a["streaming"] == 1 and info_5a["sample_rate_hz"] == 96000, (
+                    f"Stream lost before Step 5b: streaming={info_5a['streaming']} sr={info_5a['sample_rate_hz']}"
+                )
+                uruns_start = info_5a["underruns"]
+                streaming_active = True
+
+        # Step 5b: Upload distinctive preset and call NVM_SAVE during active 96 kHz playback
+        set_rsp = dev.xfer_frame(OP_SET_DSP_CONFIG, preset_cfg)
+        assert len(set_rsp) == 1 + DSP_CONFIG_BYTES, f"SET_DSP_CONFIG rsp len={len(set_rsp)}"
+        assert set_rsp[0] == STATUS_OK, f"SET_DSP_CONFIG status=0x{set_rsp[0]:02X}"
+        assert set_rsp[1:] == preset_cfg, "SET_DSP_CONFIG preset echo mismatch"
+
+        rsp_5b = dev.xfer_frame(OP_NVM_SAVE, timeout_ms=5000)
+        assert len(rsp_5b) == NVM_SAVE_RSP_BYTES, f"NVM_SAVE rsp len={len(rsp_5b)}"
+        status_5b, writes_5b, erases_5b = struct.unpack("<BII", rsp_5b)
+        assert status_5b in (STATUS_OK, STATUS_NO_CHANGE), (
+            f"Step 5b NVM_SAVE expected OK (0x00) or NO_CHANGE (0x04), got 0x{status_5b:02X}"
+        )
+
+        if streaming_active:
+            time.sleep(0.5)
+            info_5b = decode_info(dev.xfer_frame(OP_GET_INFO))
+            assert info_5b["streaming"] == 1 and info_5b["sample_rate_hz"] == 96000, (
+                f"Stream interrupted during live NVM_SAVE: streaming={info_5b['streaming']} sr={info_5b['sample_rate_hz']}"
+            )
+            urun_delta = info_5b["underruns"] - uruns_start
+            assert urun_delta == 0, (
+                f"Underrun during live 96 kHz NVM_SAVE: urun_delta={urun_delta} "
+                f"(start={uruns_start}, end={info_5b['underruns']})"
+            )
+            urun_delta_str = str(urun_delta)
+            if aplay_proc is not None and aplay_proc.poll() is None:
+                aplay_proc.terminate()
+                try:
+                    aplay_proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    aplay_proc.kill()
+            aplay_proc = None
+
+        # Step 5c: Identical config immediately -> NO_CHANGE (0x04)
+        rsp_5c = dev.xfer_frame(OP_NVM_SAVE, timeout_ms=5000)
+        assert len(rsp_5c) == NVM_SAVE_RSP_BYTES
+        status_5c, writes_5c, erases_5c = struct.unpack("<BII", rsp_5c)
+        assert status_5c == STATUS_NO_CHANGE, f"Step 5c expected NO_CHANGE (0x04), got 0x{status_5c:02X}"
+        assert writes_5c == writes_5b and erases_5c == erases_5b, (
+            f"Step 5c modified wear counters on NO_CHANGE: ({writes_5c}, {erases_5c}) != ({writes_5b}, {erases_5b})"
+        )
+
+        # Step 5d: Tweak Band 0 gain to +2.0 dB and immediately call NVM_SAVE -> RATE_LIMITED (0x05)
+        tweak_req = encode_set_eq_band_req(band_idx=0, band_type=2, freq_hz=120, q_x100=71, gain_x10=20)
+        tweak_rsp = dev.xfer_frame(OP_SET_EQ_BAND, tweak_req)
+        assert tweak_rsp[0] == STATUS_OK, f"Step 5d SET_EQ_BAND failed: 0x{tweak_rsp[0]:02X}"
+
+        rsp_5d = dev.xfer_frame(OP_NVM_SAVE, timeout_ms=5000)
+        assert len(rsp_5d) == NVM_SAVE_RSP_BYTES
+        status_5d, writes_5d, erases_5d = struct.unpack("<BII", rsp_5d)
+        assert status_5d == STATUS_RATE_LIMITED, f"Step 5d expected RATE_LIMITED (0x05), got 0x{status_5d:02X}"
+        assert writes_5d == writes_5b and erases_5d == erases_5b, (
+            f"Step 5d modified wear counters on RATE_LIMITED: ({writes_5d}, {erases_5d}) != ({writes_5b}, {erases_5b})"
+        )
+
+        # Step 5e: Release USB handle, hardware-reset via OpenOCD, wait for re-enumeration, verify saved preset
+        dev.close()
+        hardware_reset_stm32_via_openocd()
+        time.sleep(0.3)
+        reopen_clak2_after_reset(dev, timeout_s=6.0)
+
+        info_5e = decode_info(dev.xfer_frame(OP_GET_INFO))
+        assert info_5e["nvm_writes"] >= 1, f"Expected nvm_writes >= 1 after reset, got {info_5e['nvm_writes']}"
+        assert info_5e["nvm_writes"] == writes_5b, (
+            f"Post-reset nvm_writes mismatch: {info_5e['nvm_writes']} != {writes_5b}"
+        )
+        assert info_5e["nvm_erases"] == erases_5b, (
+            f"Post-reset nvm_erases mismatch: {info_5e['nvm_erases']} != {erases_5b}"
+        )
+
+        got_5e = dev.xfer_frame(OP_GET_DSP_CONFIG)
+        assert len(got_5e) == DSP_CONFIG_BYTES, f"Post-reset GET_DSP_CONFIG len={len(got_5e)}"
+        cf, sc, eq_en, max_b, preamp_x10, _res = struct.unpack_from("<BBBBhH", got_5e, 0)
+        assert (cf, sc, eq_en, max_b, preamp_x10) == (1, 1, 1, EXPECTED_MAX_BANDS, -35), (
+            f"Post-reset globals mismatch: {(cf, sc, eq_en, max_b, preamp_x10)}"
+        )
+        for idx, expected_band in enumerate(preset_bands[:3]):
+            actual_band = decode_eq_band_cfg(got_5e[8 + idx * EQ_BAND_BYTES : 8 + (idx + 1) * EQ_BAND_BYTES])
+            assert actual_band == expected_band, f"Post-reset Band {idx} mismatch: {actual_band} != {expected_band}"
+        assert got_5e == preset_cfg, "Post-reset GET_DSP_CONFIG full-buffer mismatch"
+
+        # Step 5f: Wait 2.2 s to clear cooldown, RESET_DSP, and NVM_SAVE clean transparent bypass
+        time.sleep(2.2)
+        reset_rsp = dev.xfer_frame(OP_RESET_DSP)
+        assert len(reset_rsp) == 1 + DSP_CONFIG_BYTES and reset_rsp[0] == STATUS_OK, (
+            f"Step 5f RESET_DSP failed: status=0x{reset_rsp[0]:02X}"
+        )
+        rsp_5f = dev.xfer_frame(OP_NVM_SAVE, timeout_ms=5000)
+        assert len(rsp_5f) == NVM_SAVE_RSP_BYTES
+        status_5f, writes_5f, erases_5f = struct.unpack("<BII", rsp_5f)
+        assert status_5f in (STATUS_OK, STATUS_NO_CHANGE), (
+            f"Step 5f NVM_SAVE failed: status=0x{status_5f:02X}"
+        )
+        cleaned_up = True
+
+        print(
+            "[PASS] Test 5: NVM persistence & guardrails "
+            f"(writes={writes_5b}->{writes_5f}, erases={erases_5b}->{erases_5f}, urun_delta={urun_delta_str})"
+        )
+    finally:
+        if aplay_proc is not None and aplay_proc.poll() is None:
+            aplay_proc.terminate()
+            try:
+                aplay_proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                aplay_proc.kill()
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        if not cleaned_up:
+            try:
+                if dev.fd < 0 or ITF_VENDOR_WEBUSB not in dev.claimed_interfaces:
+                    reopen_clak2_after_reset(dev, timeout_s=6.0)
+                time.sleep(2.2)
+                rst = dev.xfer_frame(OP_RESET_DSP)
+                if rst[0] != STATUS_OK:
+                    print(f"[WARN] Test 5 cleanup RESET_DSP status=0x{rst[0]:02X}", file=sys.stderr)
+                nvm_rst = dev.xfer_frame(OP_NVM_SAVE, timeout_ms=5000)
+                if nvm_rst[0] not in (STATUS_OK, STATUS_NO_CHANGE):
+                    print(f"[WARN] Test 5 cleanup NVM_SAVE status=0x{nvm_rst[0]:02X}", file=sys.stderr)
+            except Exception as exc:
+                print(f"[WARN] Test 5 cleanup failed to restore clean bypass: {exc}", file=sys.stderr)
+
+
 def main() -> int:
     try:
         dev_node, dev_desc = find_clak2_usbdevfs_path()
@@ -582,12 +811,18 @@ def main() -> int:
 
     print(f"Found CLAK2: {dev_desc}")
     orig_cfg: bytes | None = None
+    test_5_started = False
     failures = 0
+
+    def run_test_5() -> None:
+        nonlocal test_5_started
+        test_5_started = True
+        test_5_nvm_persistence_and_guardrails(dev)
 
     try:
         dev.claim_interface(ITF_VENDOR_WEBUSB)
 
-        # Capture original DSP config upfront so `finally` always restores it.
+        # Capture original DSP config upfront so `finally` can restore it if Test 5 does not run.
         orig_cfg = dev.xfer_frame(OP_GET_DSP_CONFIG)
 
         tests = [
@@ -595,6 +830,7 @@ def main() -> int:
             ("Test 2 (GET_INFO)", lambda: test_2_get_info(dev)),
             ("Test 3 (DSP Protocol)", lambda: test_3_dsp_protocol(dev, orig_cfg)),
             ("Test 4 (Concurrent 96 kHz Audio)", lambda: test_4_concurrent_audio(dev)),
+            ("Test 5 (NVM Persistence & Guardrails)", run_test_5),
         ]
         for name, fn in tests:
             try:
@@ -606,7 +842,7 @@ def main() -> int:
         failures += 1
         print(f"[FAIL] Setup/teardown error: {exc}", file=sys.stderr)
     finally:
-        if orig_cfg is not None and ITF_VENDOR_WEBUSB in dev.claimed_interfaces:
+        if not test_5_started and orig_cfg is not None and ITF_VENDOR_WEBUSB in dev.claimed_interfaces:
             try:
                 rsp = dev.xfer_frame(OP_SET_DSP_CONFIG, orig_cfg)
                 if rsp[0] != STATUS_OK:

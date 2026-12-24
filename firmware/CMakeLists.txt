@@ -75,6 +75,7 @@ if(CMAKE_CROSSCOMPILING)
     src/target/stm32h7/clock.cpp
     src/target/stm32h7/diagnostics.cpp
     src/target/stm32h7/dma.cpp
+    src/target/stm32h7/flash_nvm.cpp
     src/target/stm32h7/lpuart.cpp
     src/target/stm32h7/nvic.cpp
     src/target/stm32h7/power.cpp

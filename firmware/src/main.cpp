@@ -9,9 +9,11 @@
 #include "clak2/app/system_manager.hpp"
 #include "clak2/bsp/board_config.hpp"
 #include "clak2/common.hpp"
+#include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/platform.hpp"
 #include "clak2/svc/dsp_command.hpp"
+#include "clak2/svc/preset_nvm_store.hpp"
 #include "clak2/svc/telemetry.hpp"
 #include "clak2/svc/webusb_protocol.hpp"
 #include "clak2/target/stm32h7/adc.hpp"
@@ -19,6 +21,7 @@
 #include "clak2/target/stm32h7/diagnostics.hpp"
 #include "clak2/target/stm32h7/dma.hpp"
 #include "clak2/target/stm32h7/fault_diag.hpp"
+#include "clak2/target/stm32h7/flash_nvm.hpp"
 #include "clak2/target/stm32h7/lpuart.hpp"
 #include "clak2/target/stm32h7/nvic.hpp"
 #include "clak2/target/stm32h7/power.hpp"
@@ -40,6 +43,7 @@ using clak2::target::stm32h7::SaiDmaIrqEvent;
 using clak2::target::stm32h7::ServiceSaiDmaIrqFlags;
 using clak2::target::stm32h7::Stm32H7Clock;
 using clak2::target::stm32h7::Stm32H7Diagnostics;
+using clak2::target::stm32h7::Stm32H7FlashNvm;
 using clak2::target::stm32h7::Stm32H7Lpuart1;
 using clak2::target::stm32h7::Stm32H7Nvic;
 using clak2::target::stm32h7::Stm32H7PowerHardware;
@@ -65,6 +69,8 @@ TinyUsbAudioSourceDriver g_usb_source{};
 TinyUsbVendorBulkDriver g_vendor_bulk{};
 Stm32H7UsbDevice g_usb_device{};
 Stm32H7Lpuart1 g_lpuart1{};
+Stm32H7FlashNvm g_flash_nvm{};
+clak2::svc::PresetNvmStore<Stm32H7FlashNvm> g_preset_store{g_flash_nvm};
 constinit clak2::app::AudioStreamScratch g_audio_scratch{};
 constinit std::array<
     char, clak2::svc::TelemetryReporter<Stm32H7Lpuart1,
@@ -129,7 +135,7 @@ SystemManager<Stm32H7PlatformTraits> g_system{{
 BuildWebUsbInfoSnapshot() noexcept {
   auto &audio = g_system.GetAudioController();
   return clak2::svc::WebUsbInfoSnapshot{
-      .flags = 0U,
+      .flags = clak2::svc::kWebUsbFlagHasNvm,
       .sample_rate_hz = audio.GetDspPipeline().GetSampleRateHz(),
       .streaming = g_system.IsStreaming(),
       .vol_reg = g_system.GetDac().GetLastVolumeRegister(),
@@ -140,8 +146,34 @@ BuildWebUsbInfoSnapshot() noexcept {
       .usb_cycles = g_isr_cycles.GetUsbMaxCycles(),
       .stack_used_bytes = Stm32H7Diagnostics::MeasureStackUsedBytes(),
       .underruns = audio.GetUnderrunCount(),
-      .nvm_writes = 0U,
-      .nvm_erases = 0U,
+      .nvm_writes = g_preset_store.GetWriteCount(),
+      .nvm_erases = g_preset_store.GetEraseCount(),
+  };
+}
+
+[[nodiscard]] clak2::svc::NvmSaveOutcome
+HandleNvmSaveRequest(void * /*ctx*/,
+                     const clak2::dsp::DspConfig &cfg) noexcept {
+  const auto res = g_preset_store.Save(cfg, g_timer.GetTickMs());
+  clak2::svc::WebUsbStatus status = clak2::svc::WebUsbStatus::kFlashError;
+  switch (res) {
+  case clak2::svc::NvmSaveResult::kSaved:
+    status = clak2::svc::WebUsbStatus::kOk;
+    break;
+  case clak2::svc::NvmSaveResult::kNoChange:
+    status = clak2::svc::WebUsbStatus::kNoChange;
+    break;
+  case clak2::svc::NvmSaveResult::kRateLimited:
+    status = clak2::svc::WebUsbStatus::kRateLimited;
+    break;
+  case clak2::svc::NvmSaveResult::kFlashError:
+    status = clak2::svc::WebUsbStatus::kFlashError;
+    break;
+  }
+  return clak2::svc::NvmSaveOutcome{
+      .status = status,
+      .writes = g_preset_store.GetWriteCount(),
+      .erases = g_preset_store.GetEraseCount(),
   };
 }
 
@@ -174,15 +206,25 @@ extern "C" int clak2_app_main() {
   // 6. Initialize USB_OTG_HS embedded FS PHY (OTG_HS_IRQn Prio 1 before tusb).
   g_usb_device.Initialize();
 
-  // 7. Read deterministic 96-bit UID and start SystemManager + rail sequence.
+  // 7. Load persisted DSP preset (safe before rails/comparators are armed),
+  // read deterministic 96-bit UID, and start SystemManager + rail sequence.
+  clak2::dsp::DspConfig persisted_cfg{};
+  if (g_preset_store.Load(persisted_cfg)) {
+    g_system.GetAudioController().GetDspPipeline().SetConfig(persisted_cfg);
+  }
   const auto uid = Stm32H7Clock::ReadUid();
   g_system.Initialize(uid.w0);
+
+  constexpr clak2::svc::NvmSaveCallback kNvmSaveCb{
+      .ctx = nullptr,
+      .fn = &HandleNvmSaveRequest,
+  };
 
   while (true) {
     g_system.RunSuperloopIteration();
     g_webusb_svc.Poll(g_vendor_bulk,
                       g_system.GetAudioController().GetDspPipeline(),
-                      BuildWebUsbInfoSnapshot());
+                      BuildWebUsbInfoSnapshot(), kNvmSaveCb);
     g_dsp_cmd.Poll(g_lpuart1, g_lpuart1,
                    g_system.GetAudioController().GetDspPipeline());
     g_telemetry.Poll(BuildTelemetrySnapshot());

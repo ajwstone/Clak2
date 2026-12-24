@@ -41,6 +41,8 @@ inline constexpr uint8_t kWebUsbFwMajor = 2U;
 inline constexpr uint8_t kWebUsbFwMinor = 1U;
 inline constexpr uint8_t kWebUsbFwPatch = 0U;
 
+inline constexpr uint16_t kWebUsbFlagHasNvm = 0x0001U;
+
 enum class WebUsbOpcode : uint8_t {
   kGetInfo = 0x01U,
   kGetDspConfig = 0x02U,
@@ -56,7 +58,23 @@ enum class WebUsbStatus : uint8_t {
   kBadLen = 0x01U,
   kBadArg = 0x02U,
   kUnknownOp = 0x03U,
+  kNoChange = 0x04U,
+  kRateLimited = 0x05U,
+  kFlashError = 0x06U,
   kNotSupported = 0xFEU,
+};
+
+/// @brief Result returned by an attached NVM_SAVE handler.
+struct NvmSaveOutcome {
+  WebUsbStatus status{WebUsbStatus::kNotSupported};
+  uint32_t writes{0U};
+  uint32_t erases{0U};
+};
+
+/// @brief Non-allocating C-style callback binding for NVM_SAVE (0x10).
+struct NvmSaveCallback {
+  void *ctx{nullptr};
+  NvmSaveOutcome (*fn)(void *ctx, const dsp::DspConfig &cfg) noexcept {nullptr};
 };
 
 /// @brief Runtime telemetry and NVM wear snapshot returned by GET_INFO (0x01).
@@ -269,7 +287,8 @@ public:
 
   template <pal::VendorBulkTransport TTransport>
   CLAK2_AXI_COLD void Poll(TTransport &transport, dsp::SimpleDspPipeline &dsp,
-                           const WebUsbInfoSnapshot &info) noexcept {
+                           const WebUsbInfoSnapshot &info,
+                           NvmSaveCallback nvm_save = {}) noexcept {
     if (!transport.IsMounted()) {
       ResetParser();
       return;
@@ -301,7 +320,7 @@ public:
       const auto payload = std::span<const uint8_t>{rx_buf_}.subspan(
           kWebUsbHeaderBytes, payload_len);
 
-      tx_pending_ = HandleFrame(opcode, seq, payload, dsp, info);
+      tx_pending_ = HandleFrame(opcode, seq, payload, dsp, info, nvm_save);
       tx_offset_ = 0U;
       ConsumeRx(frame_len);
       if (tx_pending_ > 0U) {
@@ -386,7 +405,8 @@ private:
 
   [[nodiscard]] CLAK2_AXI_COLD size_t HandleFrame(
       WebUsbOpcode opcode, uint16_t seq, std::span<const uint8_t> payload,
-      dsp::SimpleDspPipeline &dsp, const WebUsbInfoSnapshot &info) noexcept {
+      dsp::SimpleDspPipeline &dsp, const WebUsbInfoSnapshot &info,
+      NvmSaveCallback nvm_save) noexcept {
     std::array<uint8_t, kWebUsbMaxPayloadBytes> rsp{};
     const auto rsp_span = std::span<uint8_t>{rsp};
     size_t rsp_len = 0U;
@@ -502,6 +522,13 @@ private:
       if (!payload.empty()) {
         rsp[0] = static_cast<uint8_t>(WebUsbStatus::kBadLen);
         rsp_len = 1U;
+      } else if (nvm_save.fn != nullptr) {
+        const NvmSaveOutcome outcome =
+            nvm_save.fn(nvm_save.ctx, dsp.GetConfig());
+        rsp[0] = static_cast<uint8_t>(outcome.status);
+        webusb_detail::WriteLeU32(rsp_span, 1U, outcome.writes);
+        webusb_detail::WriteLeU32(rsp_span, 5U, outcome.erases);
+        rsp_len = kWebUsbNvmSaveRspBytes;
       } else {
         rsp[0] = static_cast<uint8_t>(WebUsbStatus::kNotSupported);
         webusb_detail::WriteLeU32(rsp_span, 1U, 0U);

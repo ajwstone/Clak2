@@ -21,6 +21,7 @@ set(CLAK2_TEST_DRV_PWR_SVC_SOURCES
   drv/test_pcm5122.cpp
   pwr/test_power_fsm.cpp
   svc/test_dsp_command.cpp
+  svc/test_preset_nvm_store.cpp
   svc/test_telemetry.cpp
   svc/test_volume_controller.cpp
   svc/test_webusb_protocol.cpp
