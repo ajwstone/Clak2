@@ -4,15 +4,15 @@
 
 ## 1. Bench Hardware Setup & Interfaces
 
-- **DUT**: CLAK2 PCB1 (`STM32H7B0VBT6`, LQFP100, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash, runtime code in `64 KB` ITCM).
+- **DUT**: CLAK2 PCB1 (`STM32H7B0VBT6`, LQFP100, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash partitioned into `112 KB` firmware Sectors 0–13 + `16 KB` `NVM_FLASH` Sectors 14–15 @ `0x0801C000`, hot runtime code in `64 KB` ITCM, `.axi_text` in `64 KB` `AXISRAM_RO` @ `0x24000000`, `.rodata` in `8 KB` `DTCM_RO` @ `0x2001C000`).
 - **SWD / Debug Probe**: ST-LINK V3 (`0483:3754`, `STLINK V3J17M10`) via OpenOCD (`interface/stlink.cfg`, `target/stm32h7x.cfg`). `DBGMCU->APB4FZ1.DBG_IWDG1` freezes `IWDG1` when halted.
-- **LPUART1 Telemetry VCP**: `PB6` (`TX`, `AF8`) / `PB7` (`RX`, `AF8`), `115200 8N1`, `PLL3_Q = 48.000 MHz`, ST-LINK V3 virtual COM port (`/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_*-if01`, typically `/dev/ttyACM0`).
-- **USB Audio**: `USB_OTG_HS` embedded FS PHY (`PA11`/`PA12` `AF10`, `12 Mbps`), `VID:PID = CAFE:4010`, Product `"CLAK2 USB DAC"`, UAC1 Async stereo sink (`Alt 1`: `24-bit packed` `96/48 kHz`, `Alt 2`: `16-bit` `48 kHz`).
+- **LPUART1 Telemetry & CLI VCP**: `PB6` (`TX`, `AF8`) / `PB7` (`RX`, `AF8`), `115200 8N1`, `PLL3_Q = 48.000 MHz`, ST-LINK V3 virtual COM port (`/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_*-if01`, typically `/dev/ttyACM0`); non-blocking NDJSON telemetry TX + optional DSP CLI RX.
+- **USB Composite Device (UAC1 + WebUSB Vendor Bulk)**: `USB_OTG_HS` embedded FS PHY (`PA11`/`PA12` `AF10`, `12 Mbps`, `bcdUSB 2.10`), `VID:PID = CAFE:4010`, Product `"CLAK2 USB DAC"`, Interface 0/1 UAC1 Async stereo sink (`Alt 1`: `24-bit packed` `96/48 kHz`, `Alt 2`: `16-bit` `48 kHz`) + Interface 2 WebUSB Vendor Bulk (`EP 0x02/0x82`, `64 B`, BOS WebUSB + MS OS 2.0 WinUSB; Linux udev rule `firmware/web/99-clak2-webusb.rules`).
 - **Analog Test Points**: `PE3` (`RAIL_PWR_SV`), `PE2` (`RAIL_EN`), `PD9` (`DAC_XSMT`), `PB2` (`MON_POS` / `COMP1`), `PE9` (`MON_NEG` / `COMP2`), `PA6` (`DAC2_OUT1` LED), `PD1..PD4` (`TP1..TP4`).
 
 ## 2. LPUART1 NDJSON Telemetry Contract (`[REQ-PERIPH-04]`)
 
-Emitted non-blockingly from the superloop every `200 ms` and immediately on `PowerState` transitions (`TelemetryReporter`, zero-heap `std::to_chars`, TX FIFO + `512 B` software ring buffer):
+Emitted non-blockingly from the superloop every `200 ms` and immediately on `PowerState` transitions (`TelemetryReporter`, zero-heap `JsonCursor`, TX FIFO + `512 B` software ring buffer):
 
 ```json
 {"ms":14356,"pwr":2,"rails":1,"dac":1,"dac_err":0,"usb":1,"stream":0,"vol":255,"adc":22,"hb":2240,"dma_err":0,"sai_err":0,"urun":0,"fifo":144,"isr_cyc":5715,"dma_cyc":5715,"usb_cyc":2617,"stk_used":720,"stk_tot":8192,"flt":0,"flt_cnt":0}
@@ -51,19 +51,38 @@ Emitted non-blockingly from the superloop every `200 ms` and immediately on `Pow
 | **BV-06** | `test_uac1_alt1_24bit_48k_streaming` | `[REQ-USB-02]` | During 2 s `S24_3LE` `48 kHz` playback: `Altset=1`, `294 <= Packet Size <= 582`, `47000 <= Momentary freq <= 49000` Hz, `48 <= fifo <= 388`, clean return to `pwr=2`. |
 | **BV-07** | `test_uac1_alt2_16bit_48k_streaming` | `[REQ-USB-02]` | During 2 s `S16_LE` `48 kHz` playback: `Altset=2`, `Packet Size=196`, `47000 <= Momentary freq <= 49000` Hz, `48 <= fifo <= 582`, clean return to `pwr=2`. |
 | **BV-08** | `test_iwdg1_stability_soak` | `[REQ-PWR-05]` | 3 s idle soak: `>= 8` NDJSON frames, strictly monotonic `ms`, `flt=0`, `flt_cnt=0`. |
+| **BV-09** | `webusb_test.py` (5/5 WebUSB + Internal Flash NVM) | `[REQ-BOOT-02..03]`, `[REQ-PERIPH-04]`, `[REQ-USB-02]` | BOS (`57 B`) + MS OS 2.0 (`178 B` / `0x00B2`, WinUSB on Interface 2); `GET_INFO` (`flags=0x0001`) & `SET/GET_DSP_CONFIG` with CRC-32 error recovery (`0x01`/`0x02`); concurrent `96 kHz S24_3LE` playback (`urun_delta=0`); live `NVM_SAVE` (`0x10`) during `96 kHz` playback (`urun_delta=0`), dedup `0x04`, cooldown `0x05`, and persistence across OpenOCD hardware reset (`reset run`). |
+| **BV-10** | `audio_loopback.py --eq-check` / `--dsp-check` | `[REQ-DSP-01..04]` | ENBW-normalized Blackman-Harris multi-tone (`101, 317, 967, 3163, 7919` Hz) L/R EQ within `<= 0.50 dB` of analytical Cytomic SVF at `48 kHz` & `96 kHz`, `48k/96k` parity `<= 0.30 dB`; BS2B/ITD/SoftClipper checks pass; worst-case 10-band SVF + ITD + SoftClipper stress @ `96 kHz S24_3LE` holds `dma_cyc < 60,000` (`< 49%` of `1 ms`), `stk_used < 4096`, `urun_delta=0`. |
 
 ## 4. Automated HIL Runner Invocation
 
 ```bash
 # Pytest (recommended; install deps from firmware/scripts/hil/requirements.txt)
-pytest -v firmware/scripts/hil/ --elf firmware/build_debug/fw.elf
+pytest -v firmware/scripts/hil/ --elf firmware/build/fw.elf
 pytest -v firmware/scripts/hil/ --skip-flash
 
 # Standalone fallback (auto-delegates to pytest when installed)
-python3 firmware/scripts/hil/run_hil.py --elf firmware/build_debug/fw.elf
+python3 firmware/scripts/hil/run_hil.py --elf firmware/build/fw.elf
+
+# BV-09: WebUSB Vendor Bulk + Internal Flash NVM persistence & reset soak
+python3 firmware/scripts/hil/webusb_test.py
+
+# BV-10: Analog loopback DSP & 10-band SVF EQ verification (with loopback cable)
+python3 firmware/scripts/hil/audio_loopback.py --eq-check --level-dbfs -3.0
+python3 firmware/scripts/hil/audio_loopback.py --dsp-check --level-dbfs -3.0
 ```
 
-## 5. Recorded Baseline Bring-Up Results (`2026-12-22`, `122.88 MHz VOS2 + Full ITCM + UAC1 24-bit Packed 96/48 kHz + 16-bit 48 kHz`)
+## 5. Recorded Baseline Results
+
+### 5.1 Waves 1–4 + Audit Hardening Release Baseline (`2026-12-24`, `dd65148`)
+
+- **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 59,300 / 114,688 B` (`51.7%`), `ITCM 45,564 / 65,536 B` (`69.5%`), `DTCM 8,564 / 105,472 B` (`8.1%`), static worst-case `Stack 3,436 / 8,192 B` (budget `4,096 B`), `VFP 708 ops`.
+- **Compliance (`./scripts/verify_compliance.sh`)**: **9/9 PASS** (`Lines 2355/2386 = 98.7%`, `Branches 1071/1214 = 88.2%` across 35 files).
+- **BV-01..BV-08 (`run_hil.py`)**: **8/8 PASS** (`96 kHz S24_3LE` bypass `dma_max=5,744 cyc` / `46.7 us` / `4.7%` of `1 ms`, `isr_max=5,744 cyc`, `usb_max=2,623 cyc`, `stk=1,240 B`, `urun_delta=0`).
+- **BV-09 (`webusb_test.py`)**: **5/5 PASS** (`flags=0x0001`, MS OS 2.0 `0x00B2` / `178 B`, concurrent `96 kHz` streaming `urun_delta=0`, live Flash `NVM_SAVE` `writes=3->4, erases=0->0, urun_delta=0`, dedup `0x04`, cooldown `0x05`, preset survived firmware reflash and OpenOCD hardware reset).
+- **BV-10 (`audio_loopback.py --eq-check --level-dbfs -3.0`)**: **PASS** (`+0.00 dB` max error across all 20 L/R measurements at `48/96 kHz`, max `48k/96k` parity `0.146 dB`; 10-band SVF + `Speaker ±30° ITD` + `SoftClipper` stress @ `96 kHz S24_3LE`: `dma_cyc=48,275` / `39.3%` of `1 ms`, `isr_cyc=51,467`, `stk_used=1,764 B`, `urun_delta=0`).
+
+### 5.2 Historical Bring-Up Baselines (`2026-12-22`, `122.88 MHz VOS2 + Full ITCM + UAC1 24-bit Packed 96/48 kHz + 16-bit 48 kHz`)
 
 - **Build**:
   - `stm32h7b0-release` (Full LTO): `.itcm_vector` `1024 B` + `.itcm` `28816 B` (`45.5%` of `64 KB` ITCM), `.boot_text` `1148 B` in Flash, `.rodata` `868 B`, `.data` `2236 B`, `.bss` `3676 B`, `.dma_buffers` `1568 B`.
