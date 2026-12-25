@@ -167,6 +167,9 @@ private:
     }
   }
 
+  static_assert(std::atomic<uint32_t>::is_always_lock_free,
+                "IsrCycleTracker counters must be lock-free atomics");
+
   std::atomic<uint32_t> dma_wall_max_cycles_{0U};
   std::atomic<uint32_t> dma_cpu_max_cycles_{0U};
   std::atomic<uint32_t> usb_total_cycles_{0U};

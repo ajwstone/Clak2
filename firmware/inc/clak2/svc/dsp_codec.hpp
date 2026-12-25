@@ -23,6 +23,10 @@ inline constexpr size_t kDspConfigWireBytes = 88U;
 inline constexpr size_t kEqBandWireBytes = 8U;
 inline constexpr size_t kGlobalWireBytes = 6U;
 
+static_assert(kDspConfigWireBytes ==
+                  8U + (dsp::kMaxSvfEqBands * kEqBandWireBytes),
+              "DspConfig wire size must match 8 B header + EQ band table");
+
 inline constexpr int32_t kMinEqFreqHz = 10;
 inline constexpr int32_t kMaxEqFreqHz = 22000;
 inline constexpr int32_t kMinEqQx100 = 10;

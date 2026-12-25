@@ -28,6 +28,8 @@ static_assert(kNvmWordsPerRecord == 8U,
               "128-byte NVM record must be 8 x 128-bit Flash words");
 static_assert(kNvmSlotsPerSector == 64U,
               "8 KB sector must hold 64 x 128-byte NVM slots");
+static_assert(pal::kNvmSectorCount == 2U,
+              "PresetNvmStore ping-pong rotation requires exactly 2 sectors");
 
 inline constexpr uint32_t kNvmRecordMagic = 0x564E4C43UL; // 'C','L','N','V'
 inline constexpr uint16_t kNvmRecordVersion = 1U;

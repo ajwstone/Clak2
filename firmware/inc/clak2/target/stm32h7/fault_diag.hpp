@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <type_traits>
 
 /// @file fault_diag.hpp
 /// @brief Warm-reset fault diagnostic layout placed in DTCM `.noinit`
@@ -42,5 +43,7 @@ static_assert(sizeof(FaultDiagnostics) == 64U,
               "FaultDiagnostics must fill exactly 64 B in .noinit");
 static_assert(alignof(FaultDiagnostics) == 4U,
               "FaultDiagnostics must be 4-byte aligned");
+static_assert(std::is_trivially_copyable_v<FaultDiagnostics>,
+              "FaultDiagnostics must be trivially copyable across .noinit");
 
 } // namespace clak2::target::stm32h7

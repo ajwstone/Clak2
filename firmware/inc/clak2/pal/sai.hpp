@@ -176,6 +176,11 @@ public:
   }
 
 private:
+  static_assert(std::atomic<bool>::is_always_lock_free,
+                "running_ must be lock-free atomic for DMA1/SAI2 ISR");
+  static_assert(std::atomic<uint32_t>::is_always_lock_free,
+                "SAI/DMA telemetry counters must be lock-free atomics");
+
   TSai &sai_;
   TDma &dma_;
   std::span<SampleQ31> buffer_;

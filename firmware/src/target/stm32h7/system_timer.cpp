@@ -13,6 +13,8 @@
 namespace clak2::target::stm32h7 {
 namespace {
 
+static_assert(std::atomic<uint32_t>::is_always_lock_free,
+              "g_ticks_ms must be lock-free atomic for SysTick ISR");
 constinit std::atomic<uint32_t> g_ticks_ms{0U};
 
 } // namespace

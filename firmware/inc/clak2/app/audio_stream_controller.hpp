@@ -296,6 +296,10 @@ private:
   dsp::DspPipeline dsp_{};
   static_assert(std::atomic<const AudioPlaybackProfile *>::is_always_lock_free,
                 "active_profile_ must be lock-free atomic for DMA1 ISR");
+  static_assert(std::atomic<bool>::is_always_lock_free,
+                "recovery_needed_ must be lock-free atomic for DMA1/SAI2 ISR");
+  static_assert(std::atomic<uint32_t>::is_always_lock_free,
+                "stream telemetry counters must be lock-free atomics");
   std::atomic<const AudioPlaybackProfile *> active_profile_{nullptr};
   std::atomic<bool> recovery_needed_{false};
   std::atomic<uint32_t> underrun_count_{0U};

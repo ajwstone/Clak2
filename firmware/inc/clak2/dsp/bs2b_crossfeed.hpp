@@ -28,6 +28,16 @@ enum class CrossfeedPreset : uint8_t {
 inline constexpr size_t kBs2bDelayBufferSize = 32U;
 inline constexpr size_t kBs2bDelayBufferMask = kBs2bDelayBufferSize - 1U;
 inline constexpr uint8_t kBs2bMaxDelaySamples = 31U;
+inline constexpr float kBs2bMaxItdUs = 320.0f;
+
+static_assert((kBs2bDelayBufferSize & kBs2bDelayBufferMask) == 0U,
+              "BS2B ITD delay buffer size must be a power of two");
+static_assert(kBs2bMaxDelaySamples < kBs2bDelayBufferSize,
+              "Max ITD delay must fit strictly within delay ring buffer");
+static_assert(static_cast<float>(kBs2bMaxDelaySamples) >=
+                  (kBs2bMaxItdUs * 1.0e-6f *
+                   static_cast<float>(kAudioSampleRate96k)),
+              "BS2B ITD delay ring must cover kBs2bMaxItdUs at 96 kHz");
 
 /// @brief User-facing parameters for BS2B pure-IIR or 2nd-order ITD crossfeed.
 struct Bs2bParams {
@@ -98,7 +108,6 @@ ComputeBs2bCoeffs(Bs2bParams params, float sample_rate_hz) noexcept {
   constexpr float kMinFeedDb = 1.0f;
   constexpr float kMaxFeedDb = 15.0f;
   constexpr float kFallbackFeedDb = 4.5f;
-  constexpr float kMaxItdUs = 320.0f;
 
   const float fcut = std::clamp(
       fast_math::sanitize_non_finite(params.fcut_hz, kFallbackFcutHz),
@@ -107,7 +116,7 @@ ComputeBs2bCoeffs(Bs2bParams params, float sample_rate_hz) noexcept {
       fast_math::sanitize_non_finite(params.feed_db, kFallbackFeedDb),
       kMinFeedDb, kMaxFeedDb);
   const float itd_us = std::clamp(
-      fast_math::sanitize_non_finite(params.itd_us, 0.0f), 0.0f, kMaxItdUs);
+      fast_math::sanitize_non_finite(params.itd_us, 0.0f), 0.0f, kBs2bMaxItdUs);
 
   constexpr float kDbToAmplitudeExponent = 1.0f / 20.0f;
   const float ratio = std::powf(10.0f, -feed_db * kDbToAmplitudeExponent);
