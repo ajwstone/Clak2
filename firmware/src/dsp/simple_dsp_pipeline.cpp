@@ -56,10 +56,11 @@ CLAK2_NOINLINE void ConcealUnderrun(std::span<StereoFrame> frames,
 
 } // namespace
 
+template <bool InputGuaranteedFinite>
 CLAK2_HOT_DSP void
-SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
-                                size_t valid_frames,
-                                std::span<SampleQ31> out_pcm) noexcept {
+SimpleDspPipeline::ProcessToQ31Internal(std::span<StereoFrame> frames,
+                                        size_t valid_frames,
+                                        std::span<SampleQ31> out_pcm) noexcept {
   const size_t target_frames =
       std::min(frames.size(), out_pcm.size() / kAudioChannels);
   if (target_frames == 0U) {
@@ -69,7 +70,11 @@ SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
   const auto &coeffs =
       coeff_slots_[active_slot_.load(std::memory_order_acquire)];
   const size_t clamped_valid = std::min(valid_frames, target_frames);
-  chain_.ProcessBlock(frames.subspan(0U, clamped_valid), coeffs);
+  if constexpr (InputGuaranteedFinite) {
+    chain_.ProcessBlockFinite(frames.subspan(0U, clamped_valid), coeffs);
+  } else {
+    chain_.ProcessBlock(frames.subspan(0U, clamped_valid), coeffs);
+  }
 
   if (clamped_valid == target_frames) [[likely]] {
     last_output_frame_ = frames[target_frames - 1U];
@@ -79,9 +84,22 @@ SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
                     target_frames, last_output_frame_, in_underrun_);
   }
 
-  I2sQ31OutputFormatter::FormatFloatToPcm(
-      frames.subspan(0U, target_frames),
-      out_pcm.subspan(0U, target_frames * kAudioChannels));
+  if constexpr (InputGuaranteedFinite) {
+    I2sQ31OutputFormatter::FormatFloatToPcmFinite(
+        frames.subspan(0U, target_frames),
+        out_pcm.subspan(0U, target_frames * kAudioChannels));
+  } else {
+    I2sQ31OutputFormatter::FormatFloatToPcm(
+        frames.subspan(0U, target_frames),
+        out_pcm.subspan(0U, target_frames * kAudioChannels));
+  }
+}
+
+CLAK2_HOT_DSP void
+SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
+                                size_t valid_frames,
+                                std::span<SampleQ31> out_pcm) noexcept {
+  ProcessToQ31Internal<false>(frames, valid_frames, out_pcm);
 }
 
 // CLAK2_NOINLINE shields this -O3 translation unit from Full LTO inlining into
@@ -112,8 +130,9 @@ CLAK2_HOT_DSP CLAK2_NOINLINE size_t SimpleDspPipeline::UnpackAndProcessToQ31(
     }
   }
 
-  ProcessToQ31(active_tile, valid_frames,
-               out_pcm.subspan(0U, target_frames * kAudioChannels));
+  ProcessToQ31Internal<true>(
+      active_tile, valid_frames,
+      out_pcm.subspan(0U, target_frames * kAudioChannels));
   return valid_frames;
 }
 

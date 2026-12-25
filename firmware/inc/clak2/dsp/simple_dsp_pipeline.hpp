@@ -213,6 +213,10 @@ public:
 private:
   using CompiledCoeffs = Chain::CoeffsTuple;
 
+  template <bool InputGuaranteedFinite>
+  void ProcessToQ31Internal(std::span<StereoFrame> frames, size_t valid_frames,
+                            std::span<SampleQ31> out_pcm) noexcept;
+
   void PublishCompiledCoeffs() noexcept;
 
   static_assert(std::atomic<uint8_t>::is_always_lock_free,

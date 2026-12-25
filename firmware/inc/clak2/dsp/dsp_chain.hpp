@@ -65,6 +65,13 @@ public:
     ProcessAll(frames, coeffs, std::index_sequence_for<Stages...>{});
   }
 
+  /// @brief Runs every stage via `ProcessBlockFinite()` when input samples are
+  /// guaranteed finite (e.g. unpacked directly from integer PCM).
+  constexpr void ProcessBlockFinite(std::span<StereoFrame> frames,
+                                    const CoeffsTuple &coeffs) noexcept {
+    ProcessAllFinite(frames, coeffs, std::index_sequence_for<Stages...>{});
+  }
+
   template <size_t I> [[nodiscard]] constexpr auto &GetStage() noexcept {
     return std::get<I>(stages_);
   }
@@ -98,6 +105,14 @@ private:
                             const CoeffsTuple &coeffs,
                             std::index_sequence<Is...> /*seq*/) noexcept {
     (ProcessStage<Is>(frames, coeffs), ...);
+  }
+
+  template <size_t... Is>
+  constexpr void ProcessAllFinite(std::span<StereoFrame> frames,
+                                  const CoeffsTuple &coeffs,
+                                  std::index_sequence<Is...> /*seq*/) noexcept {
+    (std::get<Is>(stages_).ProcessBlockFinite(frames, std::get<Is>(coeffs)),
+     ...);
   }
 
   std::tuple<Stages...> stages_{};

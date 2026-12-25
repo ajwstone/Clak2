@@ -204,6 +204,18 @@ struct I2sQ31OutputFormatter {
     return static_cast<int32_t>(clamped);
   }
 
+  [[nodiscard]] static constexpr int32_t
+  FormatSampleFinite(float sample) noexcept {
+    const float val = sample * kFloatToI2sScale;
+    float clamped = 0.0f;
+    if consteval {
+      clamped = std::clamp(val, kMinI2sSample, kMaxI2sSample);
+    } else {
+      clamped = std::fmin(std::fmax(val, kMinI2sSample), kMaxI2sSample);
+    }
+    return static_cast<int32_t>(clamped);
+  }
+
   template <size_t FrameExtent = std::dynamic_extent,
             size_t OutExtent = std::dynamic_extent>
   static constexpr void
@@ -231,6 +243,35 @@ struct I2sQ31OutputFormatter {
                    std::span<int32_t> output_buffer) noexcept {
     FormatFloatToPcm<std::dynamic_extent, std::dynamic_extent>(input_frames,
                                                                output_buffer);
+  }
+
+  template <size_t FrameExtent = std::dynamic_extent,
+            size_t OutExtent = std::dynamic_extent>
+  static constexpr void
+  FormatFloatToPcmFinite(std::span<const StereoFrame, FrameExtent> input_frames,
+                         std::span<int32_t, OutExtent> output_buffer) noexcept {
+    const size_t frames =
+        std::min(input_frames.size(), output_buffer.size() / 2U);
+    if (frames == 0) [[unlikely]] {
+      return;
+    }
+    const StereoFrame *__restrict__ in_ptr = input_frames.data();
+    int32_t *__restrict__ out_ptr = output_buffer.data();
+    [[assume(in_ptr != nullptr)]];
+    [[assume(out_ptr != nullptr)]];
+    [[assume(frames > 0)]];
+
+    for (size_t i = 0; i < frames; ++i) {
+      out_ptr[i * 2U] = FormatSampleFinite(in_ptr[i].l);
+      out_ptr[i * 2U + 1U] = FormatSampleFinite(in_ptr[i].r);
+    }
+  }
+
+  static constexpr void
+  FormatFloatToPcmFinite(std::span<const StereoFrame> input_frames,
+                         std::span<int32_t> output_buffer) noexcept {
+    FormatFloatToPcmFinite<std::dynamic_extent, std::dynamic_extent>(
+        input_frames, output_buffer);
   }
 };
 

@@ -41,6 +41,8 @@ struct SvfBandParams {
 /// @brief Precomputed single-precision coefficients for one ZDF SVF band.
 struct SvfBandCoeffs {
   bool active{false};
+  bool is_bell{false};
+  float g{0.0f};
   float a1{0.0f};
   float a2{0.0f};
   float a3{0.0f};
@@ -65,6 +67,7 @@ template <size_t MaxBands = kMaxSvfEqBands> struct SvfEqCoeffs {
   bool apply_preamp{false};
   float preamp_gain{1.0f};
   uint8_t active_band_count{0U};
+  std::array<uint8_t, MaxBands> active_indices{};
   std::array<SvfBandCoeffs, MaxBands> bands{};
 };
 
@@ -156,6 +159,8 @@ ComputeSvfBandCoeffs(const SvfBandParams &p, float sample_rate_hz) noexcept {
 
   return SvfBandCoeffs{
       .active = true,
+      .is_bell = (p.type == SvfFilterType::kBell),
+      .g = g,
       .a1 = a1,
       .a2 = a2,
       .a3 = a3,
@@ -196,14 +201,35 @@ public:
     out.preamp_gain = preamp_gain;
     out.active_band_count = 0U;
 
+    for (size_t b = 0U; b < MaxBands; ++b) {
+      out.bands[b] = ComputeSvfBandCoeffs(params.bands[b], sample_rate_hz);
+    }
+
+    // Group active Bell bands first so ProcessBlockFinite pairs them into the
+    // faster BothBell kernel (LTI cascade order is commutative while per-slot
+    // state isolation is preserved via states_[orig_idx]).
     uint8_t active_count = 0U;
     for (size_t b = 0U; b < MaxBands; ++b) {
-      const SvfBandCoeffs bc =
-          ComputeSvfBandCoeffs(params.bands[b], sample_rate_hz);
-      out.bands[b] = bc;
-      if (bc.active) {
+      if (out.bands[b].active && out.bands[b].is_bell) {
+        out.active_indices[active_count] = static_cast<uint8_t>(b);
         ++active_count;
       }
+    }
+    for (size_t b = 0U; b < MaxBands; ++b) {
+      if (out.bands[b].active && !out.bands[b].is_bell) {
+        out.active_indices[active_count] = static_cast<uint8_t>(b);
+        ++active_count;
+      }
+    }
+
+    // Fuse preamp gain into the last active band's output mix so an existing
+    // general (Shelf/LP/HP) band absorbs it without demoting a Bell band.
+    if (apply_preamp && active_count > 0U) {
+      SvfBandCoeffs &last = out.bands[out.active_indices[active_count - 1U]];
+      last.m0 *= preamp_gain;
+      last.m1 *= preamp_gain;
+      last.m2 *= preamp_gain;
+      last.is_bell = false;
     }
 
     out.active_band_count = active_count;
@@ -221,64 +247,37 @@ public:
 
   constexpr void ProcessBlockFinite(std::span<StereoFrame> frames,
                                     const Coeffs &coeffs) noexcept {
-    if (!coeffs.enabled) {
+    if (!coeffs.enabled || frames.empty()) {
       return;
     }
 
-    if (coeffs.apply_preamp) {
-      const float gain = coeffs.preamp_gain;
-      for (StereoFrame &frame : frames) {
-        frame.l *= gain;
-        frame.r *= gain;
+    const size_t active_count = coeffs.active_band_count;
+    if (active_count == 0U) {
+      if (coeffs.apply_preamp) {
+        const float gain = coeffs.preamp_gain;
+        for (StereoFrame &frame : frames) {
+          frame.l *= gain;
+          frame.r *= gain;
+        }
       }
+      return;
     }
 
-    // Keep L and R interleaved per band so Cortex-M7 hides ZDF recurrence
-    // latency without spilling across bands.
-    for (size_t b = 0U; b < MaxBands; ++b) {
-      const SvfBandCoeffs &c = coeffs.bands[b];
-      if (!c.active) {
-        continue;
+    size_t p = 0U;
+    for (; p + 1U < active_count; p += 2U) {
+      const size_t idx_a = coeffs.active_indices[p];
+      const size_t idx_b = coeffs.active_indices[p + 1U];
+      const SvfBandCoeffs &ca = coeffs.bands[idx_a];
+      const SvfBandCoeffs &cb = coeffs.bands[idx_b];
+      if (ca.is_bell && cb.is_bell) {
+        ProcessPair<true>(frames, ca, states_[idx_a], cb, states_[idx_b]);
+      } else {
+        ProcessPair<false>(frames, ca, states_[idx_a], cb, states_[idx_b]);
       }
-
-      BandState &st = states_[b];
-      float ic1_l = st.ic1_l;
-      float ic1_r = st.ic1_r;
-      float ic2_l = st.ic2_l;
-      float ic2_r = st.ic2_r;
-      const float a1 = c.a1;
-      const float a2 = c.a2;
-      const float a3 = c.a3;
-      const float m0 = c.m0;
-      const float m1 = c.m1;
-      const float m2 = c.m2;
-
-      for (StereoFrame &frame : frames) {
-        const float in_l = frame.l;
-        const float in_r = frame.r;
-
-        const float v3_l = in_l - ic2_l;
-        const float v3_r = in_r - ic2_r;
-
-        const float v1_l = (a1 * ic1_l) + (a2 * v3_l);
-        const float v1_r = (a1 * ic1_r) + (a2 * v3_r);
-
-        const float v2_l = ic2_l + (a2 * ic1_l) + (a3 * v3_l);
-        const float v2_r = ic2_r + (a2 * ic1_r) + (a3 * v3_r);
-
-        ic1_l = (2.0f * v1_l) - ic1_l;
-        ic1_r = (2.0f * v1_r) - ic1_r;
-        ic2_l = (2.0f * v2_l) - ic2_l;
-        ic2_r = (2.0f * v2_r) - ic2_r;
-
-        frame.l = (m0 * in_l) + (m1 * v1_l) + (m2 * v2_l);
-        frame.r = (m0 * in_r) + (m1 * v1_r) + (m2 * v2_r);
-      }
-
-      st.ic1_l = ic1_l;
-      st.ic1_r = ic1_r;
-      st.ic2_l = ic2_l;
-      st.ic2_r = ic2_r;
+    }
+    if (p < active_count) {
+      const size_t idx = coeffs.active_indices[p];
+      ProcessSingle(frames, coeffs.bands[idx], states_[idx]);
     }
   }
 
@@ -302,6 +301,200 @@ private:
     float ic2_l{0.0f};
     float ic2_r{0.0f};
   };
+
+  // Single-band fallback using algebraic identity v2 = ic2 + g * v1 (avoids a3
+  // multiply-add) and outer is_bell specialization.
+  static constexpr void ProcessSingle(std::span<StereoFrame> frames,
+                                      const SvfBandCoeffs &c,
+                                      BandState &st) noexcept {
+    float ic1_l = st.ic1_l;
+    float ic1_r = st.ic1_r;
+    float ic2_l = st.ic2_l;
+    float ic2_r = st.ic2_r;
+    const float a1 = c.a1;
+    const float a2 = c.a2;
+    const float g = c.g;
+    const float m1 = c.m1;
+
+    if (c.is_bell) {
+      for (StereoFrame &frame : frames) {
+        const float in_l = frame.l;
+        const float in_r = frame.r;
+        const float v3_l = in_l - ic2_l;
+        const float v3_r = in_r - ic2_r;
+        const float v1_l = (a1 * ic1_l) + (a2 * v3_l);
+        const float v1_r = (a1 * ic1_r) + (a2 * v3_r);
+        const float v2_l = ic2_l + (g * v1_l);
+        const float v2_r = ic2_r + (g * v1_r);
+        ic1_l = (2.0f * v1_l) - ic1_l;
+        ic1_r = (2.0f * v1_r) - ic1_r;
+        ic2_l = (2.0f * v2_l) - ic2_l;
+        ic2_r = (2.0f * v2_r) - ic2_r;
+        frame.l = in_l + (m1 * v1_l);
+        frame.r = in_r + (m1 * v1_r);
+      }
+    } else {
+      const float m0 = c.m0;
+      const float m2 = c.m2;
+      for (StereoFrame &frame : frames) {
+        const float in_l = frame.l;
+        const float in_r = frame.r;
+        const float v3_l = in_l - ic2_l;
+        const float v3_r = in_r - ic2_r;
+        const float v1_l = (a1 * ic1_l) + (a2 * v3_l);
+        const float v1_r = (a1 * ic1_r) + (a2 * v3_r);
+        const float v2_l = ic2_l + (g * v1_l);
+        const float v2_r = ic2_r + (g * v1_r);
+        ic1_l = (2.0f * v1_l) - ic1_l;
+        ic1_r = (2.0f * v1_r) - ic1_r;
+        ic2_l = (2.0f * v2_l) - ic2_l;
+        ic2_r = (2.0f * v2_r) - ic2_r;
+        frame.l = (m0 * in_l) + (m1 * v1_l) + (m2 * v2_l);
+        frame.r = (m0 * in_r) + (m1 * v1_r) + (m2 * v2_r);
+      }
+    }
+
+    st.ic1_l = ic1_l;
+    st.ic1_r = ic1_r;
+    st.ic2_l = ic2_l;
+    st.ic2_r = ic2_r;
+  }
+
+  // 2-band skewed software-pipelined kernel: interleaves Band A[i] (L/R) with
+  // Band B[i-1] (L/R) across 4 independent IIR chains to hide Cortex-M7's
+  // 3-4 cycle FPU RAW latency and halve DTCM tile passes.
+  template <bool BothBell>
+  static constexpr void
+  ProcessPair(std::span<StereoFrame> frames, const SvfBandCoeffs &ca,
+              BandState &sa, const SvfBandCoeffs &cb, BandState &sb) noexcept {
+    const size_t n = frames.size();
+    StereoFrame *__restrict__ ptr = frames.data();
+
+    float ic1_al = sa.ic1_l;
+    float ic1_ar = sa.ic1_r;
+    float ic2_al = sa.ic2_l;
+    float ic2_ar = sa.ic2_r;
+
+    float ic1_bl = sb.ic1_l;
+    float ic1_br = sb.ic1_r;
+    float ic2_bl = sb.ic2_l;
+    float ic2_br = sb.ic2_r;
+
+    const float a1_a = ca.a1;
+    const float a2_a = ca.a2;
+    const float g_a = ca.g;
+    const float m0_a = ca.m0;
+    const float m1_a = ca.m1;
+    const float m2_a = ca.m2;
+
+    const float a1_b = cb.a1;
+    const float a2_b = cb.a2;
+    const float g_b = cb.g;
+    const float m0_b = cb.m0;
+    const float m1_b = cb.m1;
+    const float m2_b = cb.m2;
+
+    // Prologue: compute Band A for frame 0 so the steady-state loop carries
+    // mid_{l,r} = yA[i-1] into Band B[i-1].
+    float mid_l = 0.0f;
+    float mid_r = 0.0f;
+    {
+      const float in_l = ptr[0U].l;
+      const float in_r = ptr[0U].r;
+      const float v3_l = in_l - ic2_al;
+      const float v3_r = in_r - ic2_ar;
+      const float v1_l = (a1_a * ic1_al) + (a2_a * v3_l);
+      const float v1_r = (a1_a * ic1_ar) + (a2_a * v3_r);
+      const float v2_l = ic2_al + (g_a * v1_l);
+      const float v2_r = ic2_ar + (g_a * v1_r);
+      ic1_al = (2.0f * v1_l) - ic1_al;
+      ic1_ar = (2.0f * v1_r) - ic1_ar;
+      ic2_al = (2.0f * v2_l) - ic2_al;
+      ic2_ar = (2.0f * v2_r) - ic2_ar;
+      if constexpr (BothBell) {
+        mid_l = in_l + (m1_a * v1_l);
+        mid_r = in_r + (m1_a * v1_r);
+      } else {
+        mid_l = (m0_a * in_l) + (m1_a * v1_l) + (m2_a * v2_l);
+        mid_r = (m0_a * in_r) + (m1_a * v1_r) + (m2_a * v2_r);
+      }
+    }
+
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
+    for (size_t i = 1U; i < n; ++i) {
+      const float in_al = ptr[i].l;
+      const float in_ar = ptr[i].r;
+
+      const float v3_al = in_al - ic2_al;
+      const float v3_ar = in_ar - ic2_ar;
+      const float v3_bl = mid_l - ic2_bl;
+      const float v3_br = mid_r - ic2_br;
+
+      const float v1_al = (a1_a * ic1_al) + (a2_a * v3_al);
+      const float v1_ar = (a1_a * ic1_ar) + (a2_a * v3_ar);
+      const float v1_bl = (a1_b * ic1_bl) + (a2_b * v3_bl);
+      const float v1_br = (a1_b * ic1_br) + (a2_b * v3_br);
+
+      const float v2_al = ic2_al + (g_a * v1_al);
+      const float v2_ar = ic2_ar + (g_a * v1_ar);
+      const float v2_bl = ic2_bl + (g_b * v1_bl);
+      const float v2_br = ic2_br + (g_b * v1_br);
+
+      ic1_al = (2.0f * v1_al) - ic1_al;
+      ic1_ar = (2.0f * v1_ar) - ic1_ar;
+      ic1_bl = (2.0f * v1_bl) - ic1_bl;
+      ic1_br = (2.0f * v1_br) - ic1_br;
+
+      ic2_al = (2.0f * v2_al) - ic2_al;
+      ic2_ar = (2.0f * v2_ar) - ic2_ar;
+      ic2_bl = (2.0f * v2_bl) - ic2_bl;
+      ic2_br = (2.0f * v2_br) - ic2_br;
+
+      if constexpr (BothBell) {
+        ptr[i - 1U].l = mid_l + (m1_b * v1_bl);
+        ptr[i - 1U].r = mid_r + (m1_b * v1_br);
+        mid_l = in_al + (m1_a * v1_al);
+        mid_r = in_ar + (m1_a * v1_ar);
+      } else {
+        ptr[i - 1U].l = (m0_b * mid_l) + (m1_b * v1_bl) + (m2_b * v2_bl);
+        ptr[i - 1U].r = (m0_b * mid_r) + (m1_b * v1_br) + (m2_b * v2_br);
+        mid_l = (m0_a * in_al) + (m1_a * v1_al) + (m2_a * v2_al);
+        mid_r = (m0_a * in_ar) + (m1_a * v1_ar) + (m2_a * v2_ar);
+      }
+    }
+
+    // Epilogue: finish Band B for final frame n - 1.
+    {
+      const float v3_l = mid_l - ic2_bl;
+      const float v3_r = mid_r - ic2_br;
+      const float v1_l = (a1_b * ic1_bl) + (a2_b * v3_l);
+      const float v1_r = (a1_b * ic1_br) + (a2_b * v3_r);
+      const float v2_l = ic2_bl + (g_b * v1_l);
+      const float v2_r = ic2_br + (g_b * v1_r);
+      ic1_bl = (2.0f * v1_l) - ic1_bl;
+      ic1_br = (2.0f * v1_r) - ic1_br;
+      ic2_bl = (2.0f * v2_l) - ic2_bl;
+      ic2_br = (2.0f * v2_r) - ic2_br;
+      if constexpr (BothBell) {
+        ptr[n - 1U].l = mid_l + (m1_b * v1_l);
+        ptr[n - 1U].r = mid_r + (m1_b * v1_r);
+      } else {
+        ptr[n - 1U].l = (m0_b * mid_l) + (m1_b * v1_l) + (m2_b * v2_l);
+        ptr[n - 1U].r = (m0_b * mid_r) + (m1_b * v1_r) + (m2_b * v2_r);
+      }
+    }
+
+    sa.ic1_l = ic1_al;
+    sa.ic1_r = ic1_ar;
+    sa.ic2_l = ic2_al;
+    sa.ic2_r = ic2_ar;
+    sb.ic1_l = ic1_bl;
+    sb.ic1_r = ic1_br;
+    sb.ic2_l = ic2_bl;
+    sb.ic2_r = ic2_br;
+  }
 
   std::array<BandState, MaxBands> states_{};
 };

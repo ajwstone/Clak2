@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -125,6 +127,114 @@ TEST(SampleConversionTest, Unpack16EmptyAndConcealEdgeCases) {
   EXPECT_FLOAT_EQ(frames[1].l, 0.5f);
   EXPECT_FLOAT_EQ(frames[2].l, 0.0f);
   EXPECT_FLOAT_EQ(frames[3].r, 0.0f);
+}
+
+TEST(SampleConversionTest, I2sQ31OutputFormatterFiniteMatchesSanitized) {
+  constexpr bool finite_consteval_ok = [] {
+    std::array<StereoFrame, 2> in{StereoFrame{0.0f, 0.5f},
+                                  StereoFrame{1.5f, -1.5f}};
+    std::array<int32_t, 4> out{};
+    I2sQ31OutputFormatter::FormatFloatToPcmFinite(
+        std::span<const StereoFrame>{in}, std::span<int32_t>{out});
+    return out[0] == 0 && out[1] == 1073741824 && out[2] == 2147483520 &&
+           out[3] == -2147483648 &&
+           I2sQ31OutputFormatter::FormatSampleFinite(-0.5f) == -1073741824;
+  }();
+  static_assert(finite_consteval_ok);
+  EXPECT_TRUE(finite_consteval_ok);
+
+  constexpr std::array<float, 18> kSamples{
+      0.0f,
+      -0.0f,
+      1.0f / 8388608.0f,
+      -1.0f / 8388608.0f,
+      0.25f,
+      -0.25f,
+      0.5f,
+      -0.5f,
+      0.999999f,
+      -0.999999f,
+      1.0f,
+      -1.0f,
+      1.0e-40f,
+      -1.0e-40f,
+      1.0001f,
+      100.0f,
+      -1.0001f,
+      -100.0f,
+  };
+  for (const float s : kSamples) {
+    EXPECT_EQ(I2sQ31OutputFormatter::FormatSampleFinite(s),
+              I2sQ31OutputFormatter::FormatSample(s));
+  }
+
+  std::array<StereoFrame, 9> frames{};
+  for (size_t i = 0U; i < frames.size(); ++i) {
+    frames[i] =
+        StereoFrame{.l = kSamples[i * 2U], .r = kSamples[(i * 2U) + 1U]};
+  }
+  std::array<int32_t, 18> out_sanitized{};
+  std::array<int32_t, 18> out_finite{};
+  I2sQ31OutputFormatter::FormatFloatToPcm(frames, out_sanitized);
+  I2sQ31OutputFormatter::FormatFloatToPcmFinite(frames, out_finite);
+  EXPECT_EQ(out_finite, out_sanitized);
+
+  // Empty output / empty input / undersized (< 2 ints) guards are safe no-ops.
+  I2sQ31OutputFormatter::FormatFloatToPcmFinite(frames, std::span<int32_t>{});
+  std::array<int32_t, 4> sentinel{9, 9, 9, 9};
+  I2sQ31OutputFormatter::FormatFloatToPcmFinite(std::span<const StereoFrame>{},
+                                                sentinel);
+  I2sQ31OutputFormatter::FormatFloatToPcmFinite(
+      frames, std::span<int32_t>{sentinel}.first(1U));
+  EXPECT_EQ(sentinel, (std::array<int32_t, 4>{9, 9, 9, 9}));
+}
+
+TEST(SampleConversionTest, Pcm24BitPackedExactEndVsFastMemcpyBitIdentical) {
+  // 5 frames * 6 bytes = 30 bytes (exact end -> 1-frame tail branch), plus 1
+  // trailing byte (31 bytes -> fast memcpy path for all frames).
+  constexpr size_t kMaxFrames = 5U;
+  constexpr std::array<uint8_t, (kMaxFrames * 6U) + 2U> kRawBytes{
+      0xAA, // offset by 1 to exercise unaligned reads as well
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, // frame 0: 0, +1 LSB
+      0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F, // frame 1: -1 LSB, +max
+      0x00, 0x00, 0x80, 0x01, 0x00, 0x80, // frame 2: -1.0, -1.0 + 1 LSB
+      0x56, 0x34, 0x12, 0xBA, 0xDC, 0xFE, // frame 3: mixed signed patterns
+      0x00, 0x00, 0x40, 0x00, 0x00, 0xC0, // frame 4: +0.5, -0.5
+      0x5A,                               // extra slack byte for fast memcpy
+  };
+
+  for (const size_t n : {1U, 2U, 5U}) {
+    const auto exact_span =
+        std::span<const uint8_t>{kRawBytes}.subspan(1U, n * 6U);
+    const auto slack_span =
+        std::span<const uint8_t>{kRawBytes}.subspan(1U, (n * 6U) + 1U);
+
+    std::array<StereoFrame, kMaxFrames> out_exact{};
+    std::array<StereoFrame, kMaxFrames> out_slack{};
+    EXPECT_EQ(Pcm24BitPackedInputFormatter::UnpackStereoToFloat(
+                  exact_span, std::span<StereoFrame>{out_exact}.first(n)),
+              n);
+    EXPECT_EQ(Pcm24BitPackedInputFormatter::UnpackStereoToFloat(
+                  slack_span, std::span<StereoFrame>{out_slack}.first(n)),
+              n);
+
+    for (size_t i = 0U; i < n; ++i) {
+      EXPECT_EQ(std::bit_cast<uint32_t>(out_exact[i].l),
+                std::bit_cast<uint32_t>(out_slack[i].l));
+      EXPECT_EQ(std::bit_cast<uint32_t>(out_exact[i].r),
+                std::bit_cast<uint32_t>(out_slack[i].r));
+      const float ref_l = Pcm24BitPackedInputFormatter::UnpackSample(
+          exact_span[i * 6U], exact_span[(i * 6U) + 1U],
+          exact_span[(i * 6U) + 2U]);
+      const float ref_r = Pcm24BitPackedInputFormatter::UnpackSample(
+          exact_span[(i * 6U) + 3U], exact_span[(i * 6U) + 4U],
+          exact_span[(i * 6U) + 5U]);
+      EXPECT_EQ(std::bit_cast<uint32_t>(out_exact[i].l),
+                std::bit_cast<uint32_t>(ref_l));
+      EXPECT_EQ(std::bit_cast<uint32_t>(out_exact[i].r),
+                std::bit_cast<uint32_t>(ref_r));
+    }
+  }
 }
 
 } // namespace

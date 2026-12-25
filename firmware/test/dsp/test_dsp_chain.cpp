@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <tuple>
 
@@ -12,6 +14,7 @@
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
+#include "clak2/dsp/svf_eq.hpp"
 
 namespace clak2::dsp {
 namespace {
@@ -154,6 +157,72 @@ TEST(DspChainTest, DcBlockerProcessBlockFiniteMatchesSanitizedOnFiniteInput) {
   // Invalid cutoff falls back to default alpha.
   const auto bad_cut = ComputeDcBlockerCoeffs(48'000.0f, -1.0f);
   EXPECT_FLOAT_EQ(bad_cut.alpha, DcBlocker::kAlpha);
+}
+
+TEST(DspChainTest, ProcessBlockFiniteMatchesProcessBlockOnFiniteInputs) {
+  using Chain = DspChain<DcBlocker, SvfEq<>, Bs2bCrossfeed, SoftClipper>;
+  static_assert(Chain::kStageCount == 4U);
+
+  SvfEq<>::Params eq_params{.enabled = true, .preamp_db = -3.0f, .bands = {}};
+  eq_params.bands[0] = SvfBandParams{.type = SvfFilterType::kLowShelf,
+                                     .freq_hz = 120.0f,
+                                     .q = 0.707f,
+                                     .gain_db = 4.0f};
+  eq_params.bands[2] = SvfBandParams{.type = SvfFilterType::kBell,
+                                     .freq_hz = 1000.0f,
+                                     .q = 1.41f,
+                                     .gain_db = -2.5f};
+  eq_params.bands[5] = SvfBandParams{.type = SvfFilterType::kHighShelf,
+                                     .freq_hz = 7000.0f,
+                                     .q = 0.707f,
+                                     .gain_db = 2.0f};
+
+  const auto coeffs = Chain::CompileCoeffs(
+      Chain::ParamsTuple{
+          DcBlockerParams{.cutoff_hz = 2.0f},
+          eq_params,
+          MakeBs2bPreset(CrossfeedPreset::kDefault),
+          SoftClipperParams{.enabled = true},
+      },
+      48'000.0f);
+
+  std::array<StereoFrame, 65> input{};
+  for (size_t i = 0U; i < input.size(); ++i) {
+    const float t = static_cast<float>(i) / 48'000.0f;
+    input[i] = StereoFrame{
+        .l = 0.9f * std::sinf(2.0f * 3.14159265f * 330.0f * t) + 0.15f,
+        .r = -0.7f * std::cosf(2.0f * 3.14159265f * 1800.0f * t) - 0.1f,
+    };
+  }
+
+  std::array<StereoFrame, 65> out_sanitized = input;
+  std::array<StereoFrame, 65> out_finite = input;
+
+  Chain chain_sanitized;
+  Chain chain_finite;
+  chain_sanitized.Reset();
+  chain_finite.Reset();
+
+  // Exercise empty span, 64-frame main block, and 1-frame tail block.
+  chain_sanitized.ProcessBlock(std::span<StereoFrame>{}, coeffs);
+  chain_finite.ProcessBlockFinite(std::span<StereoFrame>{}, coeffs);
+
+  chain_sanitized.ProcessBlock(std::span<StereoFrame>{out_sanitized}.first(64U),
+                               coeffs);
+  chain_finite.ProcessBlockFinite(std::span<StereoFrame>{out_finite}.first(64U),
+                                  coeffs);
+
+  chain_sanitized.ProcessBlock(
+      std::span<StereoFrame>{out_sanitized}.subspan(64U, 1U), coeffs);
+  chain_finite.ProcessBlockFinite(
+      std::span<StereoFrame>{out_finite}.subspan(64U, 1U), coeffs);
+
+  for (size_t i = 0U; i < input.size(); ++i) {
+    EXPECT_EQ(std::bit_cast<uint32_t>(out_finite[i].l),
+              std::bit_cast<uint32_t>(out_sanitized[i].l));
+    EXPECT_EQ(std::bit_cast<uint32_t>(out_finite[i].r),
+              std::bit_cast<uint32_t>(out_sanitized[i].r));
+  }
 }
 
 } // namespace

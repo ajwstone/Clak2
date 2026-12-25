@@ -898,5 +898,545 @@ TEST(SvfEqTest, NonFiniteInputsSanitizedInProcessBlockWithoutPoisoning) {
   }
 }
 
+struct RefSvfBandState {
+  float ic1_l{0.0f};
+  float ic1_r{0.0f};
+  float ic2_l{0.0f};
+  float ic2_r{0.0f};
+};
+
+void ProcessReferenceBand(std::span<StereoFrame> frames, const SvfBandCoeffs &c,
+                          RefSvfBandState &st) {
+  if (!c.active) {
+    return;
+  }
+  for (StereoFrame &frame : frames) {
+    const float in_l = frame.l;
+    const float in_r = frame.r;
+    const float v3_l = in_l - st.ic2_l;
+    const float v3_r = in_r - st.ic2_r;
+    const float v1_l = (c.a1 * st.ic1_l) + (c.a2 * v3_l);
+    const float v1_r = (c.a1 * st.ic1_r) + (c.a2 * v3_r);
+    const float v2_l = st.ic2_l + (c.a2 * st.ic1_l) + (c.a3 * v3_l);
+    const float v2_r = st.ic2_r + (c.a2 * st.ic1_r) + (c.a3 * v3_r);
+    st.ic1_l = (2.0f * v1_l) - st.ic1_l;
+    st.ic1_r = (2.0f * v1_r) - st.ic1_r;
+    st.ic2_l = (2.0f * v2_l) - st.ic2_l;
+    st.ic2_r = (2.0f * v2_r) - st.ic2_r;
+    frame.l = (c.m0 * in_l) + (c.m1 * v1_l) + (c.m2 * v2_l);
+    frame.r = (c.m0 * in_r) + (c.m1 * v1_r) + (c.m2 * v2_r);
+  }
+}
+
+template <size_t MaxBands>
+void ProcessReferenceCascade(std::span<StereoFrame> frames,
+                             const SvfEqParams<MaxBands> &params,
+                             float sample_rate_hz,
+                             std::array<RefSvfBandState, MaxBands> &states) {
+  if (!params.enabled || !fast_math::is_finite(sample_rate_hz) ||
+      sample_rate_hz <= 0.0f) {
+    return;
+  }
+  const float preamp_db = std::clamp(
+      fast_math::sanitize_non_finite(params.preamp_db, 0.0f), -24.0f, 6.0f);
+  if (std::fabsf(preamp_db) >= 1.0e-3f) {
+    const float preamp_gain = std::powf(10.0f, preamp_db * 0.05f);
+    for (StereoFrame &frame : frames) {
+      frame.l *= preamp_gain;
+      frame.r *= preamp_gain;
+    }
+  }
+  for (size_t b = 0U; b < MaxBands; ++b) {
+    const SvfBandCoeffs bc =
+        ComputeSvfBandCoeffs(params.bands[b], sample_rate_hz);
+    ProcessReferenceBand(frames, bc, states[b]);
+  }
+}
+
+TEST(SvfEqTest, EmptyAndSingleFrameBlocksBothBellAndGeneralPairs) {
+  constexpr float kSampleRateHz = 48000.0f;
+
+  // Case 1: BothBell pair (2 active Bell bands, 0 dB preamp).
+  SvfEq<10>::Params bell_pair{.enabled = true, .preamp_db = 0.0f, .bands = {}};
+  bell_pair.bands[0] = SvfBandParams{.type = SvfFilterType::kBell,
+                                     .freq_hz = 400.0f,
+                                     .q = 1.2f,
+                                     .gain_db = 5.0f};
+  bell_pair.bands[1] = SvfBandParams{.type = SvfFilterType::kBell,
+                                     .freq_hz = 2500.0f,
+                                     .q = 1.8f,
+                                     .gain_db = -4.0f};
+  const SvfEq<10>::Coeffs bell_coeffs =
+      SvfEq<10>::ComputeCoeffs(bell_pair, kSampleRateHz);
+  ASSERT_EQ(bell_coeffs.active_band_count, 2U);
+  ASSERT_TRUE(bell_coeffs.bands[0].is_bell);
+  ASSERT_TRUE(bell_coeffs.bands[1].is_bell);
+
+  // Case 2: General pair (LowShelf + Bell -> ProcessPair<false>).
+  SvfEq<10>::Params gen_pair{.enabled = true, .preamp_db = 0.0f, .bands = {}};
+  gen_pair.bands[0] = SvfBandParams{.type = SvfFilterType::kLowShelf,
+                                    .freq_hz = 150.0f,
+                                    .q = 0.707f,
+                                    .gain_db = 4.5f};
+  gen_pair.bands[1] = SvfBandParams{.type = SvfFilterType::kBell,
+                                    .freq_hz = 1800.0f,
+                                    .q = 1.5f,
+                                    .gain_db = -3.0f};
+  const SvfEq<10>::Coeffs gen_coeffs =
+      SvfEq<10>::ComputeCoeffs(gen_pair, kSampleRateHz);
+  ASSERT_EQ(gen_coeffs.active_band_count, 2U);
+  ASSERT_FALSE(gen_coeffs.bands[0].is_bell);
+  ASSERT_TRUE(gen_coeffs.bands[1].is_bell);
+
+  // Case 3: Preamp-only (0 active bands).
+  const SvfEq<10>::Params preamp_only{
+      .enabled = true, .preamp_db = -6.0f, .bands = {}};
+  const SvfEq<10>::Coeffs preamp_coeffs =
+      SvfEq<10>::ComputeCoeffs(preamp_only, kSampleRateHz);
+  ASSERT_EQ(preamp_coeffs.active_band_count, 0U);
+  ASSERT_TRUE(preamp_coeffs.apply_preamp);
+
+  const std::array<StereoFrame, 6> input{
+      StereoFrame{.l = 0.4f, .r = -0.3f},
+      StereoFrame{.l = -0.25f, .r = 0.5f},
+      StereoFrame{.l = 0.125f, .r = -0.125f},
+      StereoFrame{.l = 0.6f, .r = 0.2f},
+      StereoFrame{.l = -0.5f, .r = -0.4f},
+      StereoFrame{.l = 0.05f, .r = 0.15f},
+  };
+
+  for (const auto &[params, coeffs] :
+       std::array<std::pair<SvfEq<10>::Params, SvfEq<10>::Coeffs>, 3>{{
+           {bell_pair, bell_coeffs},
+           {gen_pair, gen_coeffs},
+           {preamp_only, preamp_coeffs},
+       }}) {
+    SvfEq<10> eq_single_finite;
+    SvfEq<10> eq_single_sanitized;
+    SvfEq<10> eq_batch;
+    eq_single_finite.Reset();
+    eq_single_sanitized.Reset();
+    eq_batch.Reset();
+
+    // Empty block (size() == 0U) must be a no-op on state and not crash.
+    eq_single_finite.ProcessBlockFinite(std::span<StereoFrame>{}, coeffs);
+    eq_single_sanitized.ProcessBlock(std::span<StereoFrame>{}, coeffs);
+
+    std::array<StereoFrame, 6> out_single_finite = input;
+    std::array<StereoFrame, 6> out_single_sanitized = input;
+    std::array<StereoFrame, 6> out_batch = input;
+    std::array<StereoFrame, 6> out_ref = input;
+    std::array<RefSvfBandState, 10> ref_states{};
+
+    for (size_t i = 0U; i < input.size(); ++i) {
+      eq_single_finite.ProcessBlockFinite(
+          std::span<StereoFrame>{out_single_finite}.subspan(i, 1U), coeffs);
+      eq_single_sanitized.ProcessBlock(
+          std::span<StereoFrame>{out_single_sanitized}.subspan(i, 1U), coeffs);
+      // Interleave empty block calls between 1-frame blocks as well.
+      eq_single_finite.ProcessBlockFinite(std::span<StereoFrame>{}, coeffs);
+    }
+
+    eq_batch.ProcessBlockFinite(out_batch, coeffs);
+    ProcessReferenceCascade(out_ref, params, kSampleRateHz, ref_states);
+
+    for (size_t i = 0U; i < input.size(); ++i) {
+      EXPECT_EQ(std::bit_cast<uint32_t>(out_single_finite[i].l),
+                std::bit_cast<uint32_t>(out_single_sanitized[i].l));
+      EXPECT_EQ(std::bit_cast<uint32_t>(out_single_finite[i].r),
+                std::bit_cast<uint32_t>(out_single_sanitized[i].r));
+      EXPECT_NEAR(out_single_finite[i].l, out_batch[i].l, 1.0e-6f);
+      EXPECT_NEAR(out_single_finite[i].r, out_batch[i].r, 1.0e-6f);
+      EXPECT_LE(std::fabsf(out_single_finite[i].l - out_ref[i].l), 1.0e-4f);
+      EXPECT_LE(std::fabsf(out_single_finite[i].r - out_ref[i].r), 1.0e-4f);
+    }
+  }
+}
+
+TEST(SvfEqTest, OddAndEvenActiveBandCountsMatchReferenceRecurrence) {
+  constexpr float kSampleRateHz = 48000.0f;
+  const std::array<SvfBandParams, 10> pool{{
+      SvfBandParams{.type = SvfFilterType::kBell,
+                    .freq_hz = 120.0f,
+                    .q = 1.1f,
+                    .gain_db = 4.0f},
+      SvfBandParams{.type = SvfFilterType::kBell,
+                    .freq_hz = 320.0f,
+                    .q = 1.4f,
+                    .gain_db = -3.0f},
+      SvfBandParams{.type = SvfFilterType::kLowShelf,
+                    .freq_hz = 90.0f,
+                    .q = 0.707f,
+                    .gain_db = 2.5f},
+      SvfBandParams{.type = SvfFilterType::kBell,
+                    .freq_hz = 750.0f,
+                    .q = 1.8f,
+                    .gain_db = -2.0f},
+      SvfBandParams{.type = SvfFilterType::kBell,
+                    .freq_hz = 1500.0f,
+                    .q = 2.2f,
+                    .gain_db = 3.5f},
+      SvfBandParams{.type = SvfFilterType::kHighShelf,
+                    .freq_hz = 6500.0f,
+                    .q = 0.707f,
+                    .gain_db = -1.5f},
+      SvfBandParams{.type = SvfFilterType::kBell,
+                    .freq_hz = 3100.0f,
+                    .q = 1.6f,
+                    .gain_db = 2.0f},
+      SvfBandParams{.type = SvfFilterType::kLowPass,
+                    .freq_hz = 14000.0f,
+                    .q = 0.70710678f,
+                    .gain_db = 0.0f},
+      SvfBandParams{.type = SvfFilterType::kHighPass,
+                    .freq_hz = 30.0f,
+                    .q = 0.70710678f,
+                    .gain_db = 0.0f},
+      SvfBandParams{.type = SvfFilterType::kBell,
+                    .freq_hz = 9000.0f,
+                    .q = 2.5f,
+                    .gain_db = -4.0f},
+  }};
+
+  std::array<StereoFrame, 96> input{};
+  for (size_t i = 0U; i < input.size(); ++i) {
+    const float t = static_cast<float>(i) / kSampleRateHz;
+    input[i] = StereoFrame{
+        .l = 0.35f * std::sinf(kTwoPi * 250.0f * t) +
+             0.20f * std::cosf(kTwoPi * 3500.0f * t),
+        .r = -0.30f * std::cosf(kTwoPi * 900.0f * t) +
+             0.15f * std::sinf(kTwoPi * 7000.0f * t),
+    };
+  }
+
+  for (const size_t active_count : {1U, 2U, 3U, 9U, 10U}) {
+    for (const float preamp_db : {0.0f, -3.5f}) {
+      SvfEq<10>::Params params{
+          .enabled = true, .preamp_db = preamp_db, .bands = {}};
+      for (size_t b = 0U; b < active_count; ++b) {
+        params.bands[b] = pool[b];
+      }
+
+      const SvfEq<10>::Coeffs coeffs =
+          SvfEq<10>::ComputeCoeffs(params, kSampleRateHz);
+      ASSERT_TRUE(coeffs.enabled);
+      ASSERT_EQ(coeffs.active_band_count, active_count);
+
+      SvfEq<10> eq;
+      eq.Reset();
+      std::array<StereoFrame, 96> actual = input;
+      eq.ProcessBlockFinite(actual, coeffs);
+
+      std::array<StereoFrame, 96> expected = input;
+      std::array<RefSvfBandState, 10> ref_states{};
+      ProcessReferenceCascade(expected, params, kSampleRateHz, ref_states);
+
+      for (size_t i = 0U; i < input.size(); ++i) {
+        EXPECT_LE(std::fabsf(actual[i].l - expected[i].l), 1.0e-4f);
+        EXPECT_LE(std::fabsf(actual[i].r - expected[i].r), 1.0e-4f);
+      }
+    }
+  }
+}
+
+TEST(SvfEqTest, MixedBellAndShelfPassPairsProcessPairFalse) {
+  constexpr float kSampleRateHz = 48000.0f;
+  const std::array<std::pair<SvfBandParams, SvfBandParams>, 5> pairs{{
+      {SvfBandParams{.type = SvfFilterType::kBell,
+                     .freq_hz = 1000.0f,
+                     .q = 1.4f,
+                     .gain_db = 4.5f},
+       SvfBandParams{.type = SvfFilterType::kLowShelf,
+                     .freq_hz = 140.0f,
+                     .q = 0.707f,
+                     .gain_db = -3.5f}},
+      {SvfBandParams{.type = SvfFilterType::kLowShelf,
+                     .freq_hz = 140.0f,
+                     .q = 0.707f,
+                     .gain_db = 4.0f},
+       SvfBandParams{.type = SvfFilterType::kBell,
+                     .freq_hz = 2200.0f,
+                     .q = 1.8f,
+                     .gain_db = -5.0f}},
+      {SvfBandParams{.type = SvfFilterType::kBell,
+                     .freq_hz = 800.0f,
+                     .q = 1.2f,
+                     .gain_db = -3.0f},
+       SvfBandParams{.type = SvfFilterType::kHighShelf,
+                     .freq_hz = 6000.0f,
+                     .q = 0.707f,
+                     .gain_db = 3.5f}},
+      {SvfBandParams{.type = SvfFilterType::kHighPass,
+                     .freq_hz = 60.0f,
+                     .q = 0.70710678f,
+                     .gain_db = 0.0f},
+       SvfBandParams{.type = SvfFilterType::kBell,
+                     .freq_hz = 1500.0f,
+                     .q = 2.0f,
+                     .gain_db = 5.0f}},
+      {SvfBandParams{.type = SvfFilterType::kBell,
+                     .freq_hz = 500.0f,
+                     .q = 1.5f,
+                     .gain_db = 3.0f},
+       SvfBandParams{.type = SvfFilterType::kLowPass,
+                     .freq_hz = 10000.0f,
+                     .q = 0.70710678f,
+                     .gain_db = 0.0f}},
+  }};
+
+  std::array<StereoFrame, 64> input{};
+  for (size_t i = 0U; i < input.size(); ++i) {
+    const float t = static_cast<float>(i) / kSampleRateHz;
+    input[i] = StereoFrame{
+        .l = 0.4f * std::sinf(kTwoPi * 300.0f * t) +
+             0.25f * std::cosf(kTwoPi * 4000.0f * t),
+        .r = -0.35f * std::sinf(kTwoPi * 1200.0f * t),
+    };
+  }
+
+  for (const auto &[b0, b1] : pairs) {
+    SvfEq<10>::Params params{.enabled = true, .preamp_db = 0.0f, .bands = {}};
+    params.bands[0] = b0;
+    params.bands[1] = b1;
+    const SvfEq<10>::Coeffs coeffs =
+        SvfEq<10>::ComputeCoeffs(params, kSampleRateHz);
+    ASSERT_EQ(coeffs.active_band_count, 2U);
+    EXPECT_FALSE(coeffs.bands[0].is_bell && coeffs.bands[1].is_bell);
+
+    SvfEq<10> eq;
+    eq.Reset();
+    std::array<StereoFrame, 64> actual = input;
+    eq.ProcessBlockFinite(std::span<StereoFrame>{actual}.first(32U), coeffs);
+    eq.ProcessBlockFinite(std::span<StereoFrame>{actual}.subspan(32U), coeffs);
+
+    std::array<StereoFrame, 64> expected = input;
+    std::array<RefSvfBandState, 10> ref_states{};
+    ProcessReferenceCascade(expected, params, kSampleRateHz, ref_states);
+
+    for (size_t i = 0U; i < input.size(); ++i) {
+      EXPECT_LE(std::fabsf(actual[i].l - expected[i].l), 1.0e-4f);
+      EXPECT_LE(std::fabsf(actual[i].r - expected[i].r), 1.0e-4f);
+    }
+  }
+}
+
+TEST(SvfEqTest, SparseActiveBandsStateIsolationAndSequentialEquivalence) {
+  constexpr float kSampleRateHz = 48000.0f;
+  const SvfBandParams band1{.type = SvfFilterType::kLowShelf,
+                            .freq_hz = 120.0f,
+                            .q = 0.707f,
+                            .gain_db = 4.0f};
+  const SvfBandParams band2{.type = SvfFilterType::kBell,
+                            .freq_hz = 450.0f,
+                            .q = 1.6f,
+                            .gain_db = -5.5f};
+  const SvfBandParams band4{.type = SvfFilterType::kBell,
+                            .freq_hz = 1400.0f,
+                            .q = 1.5f,
+                            .gain_db = 3.5f};
+  const SvfBandParams band8{.type = SvfFilterType::kHighShelf,
+                            .freq_hz = 7000.0f,
+                            .q = 0.707f,
+                            .gain_db = -3.0f};
+
+  auto make_single_coeffs = [&](const SvfBandParams &p) {
+    SvfEq<10>::Params sp{.enabled = true, .preamp_db = 0.0f, .bands = {}};
+    sp.bands[0] = p;
+    return SvfEq<10>::ComputeCoeffs(sp, kSampleRateHz);
+  };
+  const auto c_b1 = make_single_coeffs(band1);
+  const auto c_b2 = make_single_coeffs(band2);
+  const auto c_b4 = make_single_coeffs(band4);
+  const auto c_b8 = make_single_coeffs(band8);
+
+  SvfEq<10> seq1;
+  SvfEq<10> seq2;
+  SvfEq<10> seq4;
+  SvfEq<10> seq8;
+  seq1.Reset();
+  seq2.Reset();
+  seq4.Reset();
+  seq8.Reset();
+
+  SvfEq<10> sparse;
+  sparse.Reset();
+
+  SvfEq<10>::Params sparse_params{
+      .enabled = true, .preamp_db = 0.0f, .bands = {}};
+  sparse_params.bands[1] = band1;
+  sparse_params.bands[4] = band4;
+  sparse_params.bands[8] = band8;
+
+  std::array<StereoFrame, 32> block{};
+  for (size_t i = 0U; i < block.size(); ++i) {
+    const float t = static_cast<float>(i) / kSampleRateHz;
+    block[i] = StereoFrame{
+        .l = 0.4f * std::sinf(kTwoPi * 300.0f * t) +
+             0.15f * std::cosf(kTwoPi * 4000.0f * t),
+        .r = -0.3f * std::cosf(kTwoPi * 900.0f * t),
+    };
+  }
+
+  // Phase 1: Sparse bands {1: LS, 4: Bell, 8: HS} active -> Bell-first order
+  // {4, 1, 8}; compare with sequential single-band processing.
+  const SvfEq<10>::Coeffs c_sparse =
+      SvfEq<10>::ComputeCoeffs(sparse_params, kSampleRateHz);
+  ASSERT_EQ(c_sparse.active_band_count, 3U);
+  EXPECT_EQ(c_sparse.active_indices[0], 4U);
+  EXPECT_EQ(c_sparse.active_indices[1], 1U);
+  EXPECT_EQ(c_sparse.active_indices[2], 8U);
+
+  std::array<StereoFrame, 32> out_sparse = block;
+  std::array<StereoFrame, 32> out_seq = block;
+  sparse.ProcessBlockFinite(out_sparse, c_sparse);
+  seq4.ProcessBlockFinite(out_seq, c_b4);
+  seq1.ProcessBlockFinite(out_seq, c_b1);
+  seq8.ProcessBlockFinite(out_seq, c_b8);
+  for (size_t i = 0U; i < block.size(); ++i) {
+    EXPECT_NEAR(out_sparse[i].l, out_seq[i].l, 1.0e-6f);
+    EXPECT_NEAR(out_sparse[i].r, out_seq[i].r, 1.0e-6f);
+  }
+
+  // Phase 2: Toggle band 2 (Bell) ON -> Bell-first active_indices become
+  // {2, 4, 1, 8}; states_[4] and states_[8] remain isolated in their own slots.
+  SvfEq<10>::Params toggled_on = sparse_params;
+  toggled_on.bands[2] = band2;
+  const SvfEq<10>::Coeffs c_on =
+      SvfEq<10>::ComputeCoeffs(toggled_on, kSampleRateHz);
+  ASSERT_EQ(c_on.active_band_count, 4U);
+  EXPECT_EQ(c_on.active_indices[0], 2U);
+  EXPECT_EQ(c_on.active_indices[1], 4U);
+  EXPECT_EQ(c_on.active_indices[2], 1U);
+  EXPECT_EQ(c_on.active_indices[3], 8U);
+
+  out_sparse = block;
+  out_seq = block;
+  sparse.ProcessBlockFinite(out_sparse, c_on);
+  seq2.ProcessBlockFinite(out_seq, c_b2);
+  seq4.ProcessBlockFinite(out_seq, c_b4);
+  seq1.ProcessBlockFinite(out_seq, c_b1);
+  seq8.ProcessBlockFinite(out_seq, c_b8);
+  for (size_t i = 0U; i < block.size(); ++i) {
+    EXPECT_NEAR(out_sparse[i].l, out_seq[i].l, 1.0e-6f);
+    EXPECT_NEAR(out_sparse[i].r, out_seq[i].r, 1.0e-6f);
+  }
+
+  // Phase 3: Toggle band 2 back OFF -> active_indices return to {4, 1, 8},
+  // bypassing band 2 state cleanly without shifting bands 4 and 8.
+  const SvfEq<10>::Coeffs c_off =
+      SvfEq<10>::ComputeCoeffs(sparse_params, kSampleRateHz);
+  ASSERT_EQ(c_off.active_band_count, 3U);
+  out_sparse = block;
+  out_seq = block;
+  sparse.ProcessBlockFinite(out_sparse, c_off);
+  seq4.ProcessBlockFinite(out_seq, c_b4);
+  seq1.ProcessBlockFinite(out_seq, c_b1);
+  seq8.ProcessBlockFinite(out_seq, c_b8);
+  for (size_t i = 0U; i < block.size(); ++i) {
+    EXPECT_NEAR(out_sparse[i].l, out_seq[i].l, 1.0e-6f);
+    EXPECT_NEAR(out_sparse[i].r, out_seq[i].r, 1.0e-6f);
+  }
+}
+
+TEST(SvfEqTest, FusedPreampWithActiveBandsVsPreampOnlyAndMetadataFlags) {
+  constexpr float kSampleRateHz = 48000.0f;
+
+  // Sparse Bell bands with 0 dB preamp -> apply_preamp == false, is_bell ==
+  // true.
+  SvfEq<10>::Params no_preamp_bells{
+      .enabled = true, .preamp_db = 0.0f, .bands = {}};
+  no_preamp_bells.bands[1] = SvfBandParams{.type = SvfFilterType::kBell,
+                                           .freq_hz = 1000.0f,
+                                           .q = 1.41f,
+                                           .gain_db = 6.0f};
+  no_preamp_bells.bands[4] = SvfBandParams{.type = SvfFilterType::kBell,
+                                           .freq_hz = 3000.0f,
+                                           .q = 1.2f,
+                                           .gain_db = -3.0f};
+  no_preamp_bells.bands[8] = SvfBandParams{.type = SvfFilterType::kBell,
+                                           .freq_hz = 8000.0f,
+                                           .q = 2.0f,
+                                           .gain_db = 2.0f};
+  const SvfEq<10>::Coeffs c_no_pre =
+      SvfEq<10>::ComputeCoeffs(no_preamp_bells, kSampleRateHz);
+  EXPECT_TRUE(c_no_pre.enabled);
+  EXPECT_FALSE(c_no_pre.apply_preamp);
+  EXPECT_EQ(c_no_pre.active_band_count, 3U);
+  EXPECT_EQ(c_no_pre.active_indices[0], 1U);
+  EXPECT_EQ(c_no_pre.active_indices[1], 4U);
+  EXPECT_EQ(c_no_pre.active_indices[2], 8U);
+  EXPECT_TRUE(c_no_pre.bands[1].is_bell);
+  EXPECT_TRUE(c_no_pre.bands[4].is_bell);
+  EXPECT_TRUE(c_no_pre.bands[8].is_bell);
+  for (const size_t inactive : {0U, 2U, 3U, 5U, 6U, 7U, 9U}) {
+    EXPECT_FALSE(c_no_pre.bands[inactive].active);
+    EXPECT_FALSE(c_no_pre.bands[inactive].is_bell);
+  }
+
+  // Same sparse Bell bands with -6.0 dB preamp -> last active band fuses
+  // preamp and has is_bell == false, while earlier Bells retain is_bell ==
+  // true.
+  SvfEq<10>::Params fused_bells = no_preamp_bells;
+  fused_bells.preamp_db = -6.0f;
+  const SvfEq<10>::Coeffs c_fused_bells =
+      SvfEq<10>::ComputeCoeffs(fused_bells, kSampleRateHz);
+  EXPECT_TRUE(c_fused_bells.enabled);
+  EXPECT_TRUE(c_fused_bells.apply_preamp);
+  EXPECT_FLOAT_EQ(c_fused_bells.preamp_gain, std::powf(10.0f, -6.0f * 0.05f));
+  EXPECT_EQ(c_fused_bells.active_band_count, 3U);
+  EXPECT_EQ(c_fused_bells.active_indices[0], 1U);
+  EXPECT_EQ(c_fused_bells.active_indices[1], 4U);
+  EXPECT_EQ(c_fused_bells.active_indices[2], 8U);
+  EXPECT_TRUE(c_fused_bells.bands[1].is_bell);
+  EXPECT_TRUE(c_fused_bells.bands[4].is_bell);
+  EXPECT_FALSE(c_fused_bells.bands[8].is_bell);
+
+  // Fused preamp (-6.0 dB) + Bell + Shelf -> Shelf absorbs preamp at end,
+  // preserving Bell flag on band 2.
+  SvfEq<10>::Params bell_shelf{
+      .enabled = true, .preamp_db = -6.0f, .bands = {}};
+  bell_shelf.bands[2] = SvfBandParams{.type = SvfFilterType::kBell,
+                                      .freq_hz = 1000.0f,
+                                      .q = 1.41f,
+                                      .gain_db = 6.0f};
+  bell_shelf.bands[6] = SvfBandParams{.type = SvfFilterType::kLowShelf,
+                                      .freq_hz = 150.0f,
+                                      .q = 0.707f,
+                                      .gain_db = 4.0f};
+  const SvfEq<10>::Coeffs c_bell_shelf =
+      SvfEq<10>::ComputeCoeffs(bell_shelf, kSampleRateHz);
+  EXPECT_TRUE(c_bell_shelf.enabled);
+  EXPECT_TRUE(c_bell_shelf.apply_preamp);
+  EXPECT_EQ(c_bell_shelf.active_band_count, 2U);
+  EXPECT_EQ(c_bell_shelf.active_indices[0], 2U);
+  EXPECT_EQ(c_bell_shelf.active_indices[1], 6U);
+  EXPECT_TRUE(c_bell_shelf.bands[2].is_bell);
+  EXPECT_FALSE(c_bell_shelf.bands[6].is_bell);
+
+  const SvfEq<10>::Params preamp_only{
+      .enabled = true, .preamp_db = -6.0f, .bands = {}};
+  const SvfEq<10>::Coeffs c_preamp_only =
+      SvfEq<10>::ComputeCoeffs(preamp_only, kSampleRateHz);
+  EXPECT_TRUE(c_preamp_only.enabled);
+  EXPECT_TRUE(c_preamp_only.apply_preamp);
+  EXPECT_EQ(c_preamp_only.active_band_count, 0U);
+
+  for (const float probe_hz : {100.0f, 1000.0f, 8000.0f}) {
+    const float expected_bell_shelf_db =
+        bell_shelf.preamp_db +
+        AnalyticalSvfBandGainDb(bell_shelf.bands[2], kSampleRateHz, probe_hz) +
+        AnalyticalSvfBandGainDb(bell_shelf.bands[6], kSampleRateHz, probe_hz);
+    const RmsGainDbPair measured_bs =
+        MeasureEqGainDb(c_bell_shelf, kSampleRateHz, probe_hz);
+    EXPECT_NEAR(measured_bs.l_db, expected_bell_shelf_db, 0.15f);
+    EXPECT_NEAR(measured_bs.r_db, expected_bell_shelf_db, 0.15f);
+
+    const RmsGainDbPair measured_po =
+        MeasureEqGainDb(c_preamp_only, kSampleRateHz, probe_hz);
+    EXPECT_NEAR(measured_po.l_db, -6.0f, 1.0e-3f);
+    EXPECT_NEAR(measured_po.r_db, -6.0f, 1.0e-3f);
+  }
+}
+
 } // namespace
 } // namespace clak2::dsp
