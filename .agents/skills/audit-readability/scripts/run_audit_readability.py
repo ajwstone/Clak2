@@ -22,7 +22,7 @@ agent = globals()["agent"]
 log = globals()["log"]
 
 READABILITY_RUBRIC_PREFIX = """You are a stateless Goldfish C++23 embedded firmware readability auditor on CLAK2 (STM32H7B0VBT6 bare-metal composite UAC1+WebUSB DAC @ 122.88 MHz VOS2).
-Assume `cd firmware && ./scripts/verify_compliance.sh` (9/9 gates) already passes. Do NOT report formatting, clang-tidy, or speculative micro-optimizations.
+Assume `cd firmware && ./scripts/verify_compliance.sh` (10/10 gates) already passes. Do NOT report formatting, clang-tidy, or speculative micro-optimizations.
 
 Your sole mission is finding high-ROI **human comprehension & maintainability** improvements in the assigned files:
 1. Mixed responsibilities or loose file-scope `g_*` globals that belong in one cohesive class.

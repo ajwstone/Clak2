@@ -8,7 +8,7 @@ description: Execute the 4-Lens Deep Architectural, Cross-Cut Preemption/FMEA (1
 Use `/review-pr` for routine PRs and incremental diffs. Use `/review-deep` selectively for **pre-1.0 / release-milestone sign-off** and major architectural refactors to break checklist tunnel vision, expose cross-shard preemption bugs, and challenge architectural complexity.
 
 > **Model & Orchestration Policy**:
-> - **Tier 0 CLI Gate**: Run `cd firmware && ./scripts/verify_compliance.sh` (9/9 gates) once in the Coordinator before launching review lenses.
+> - **Tier 0 CLI Gate**: Run `cd firmware && ./scripts/verify_compliance.sh` (10/10 gates) once in the Coordinator before launching review lenses.
 > - **Coordinator**: Invokes [run_review_deep.py](./scripts/run_review_deep.py) via `run_workflow`, performs cross-cut preemption synthesis, verifies every candidate finding against live source, and presents final ABCDEQ triage.
 > - **Lens 2A & Lens 2B**: Run explicitly on **`model="pro"`** (pass `fast_only: true` to fall back to `"flash"` under quota limits; `portable_agents` defaults to `true` using built-in `research`—pass `false` to opt into global `egm-design` / `egm-zoom-out`).
 > - **Lenses 1, 3A, 3B, 4**: Run explicitly on **`model="flash"`**.
@@ -32,7 +32,7 @@ Use `/review-pr` for routine PRs and incremental diffs. Use `/review-deep` selec
 
 ## Tier 0 — Deterministic CLI Gate (Prerequisite)
 
-Confirm `cd firmware && ./scripts/verify_compliance.sh` passes 9/9 gates before starting LLM lenses.
+Confirm `cd firmware && ./scripts/verify_compliance.sh` passes 10/10 gates before starting LLM lenses.
 
 ---
 

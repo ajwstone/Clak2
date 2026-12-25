@@ -60,4 +60,4 @@
 
 - **[REQ-QA-01]** All portable layers (`pal`, `dsp`, `drv`, `pwr`, `svc`, `usb`, `app`) have host Google Tests running under `host-tests` and `host-sanitizers` (ASan/UBSan).
 - **[REQ-QA-02]** Hardware mocks enforce rail-power and clock readiness invariants and inject faults (`SPI2` errors, `DMA1` errors, `COMP` drops, `DTS` trips, USB underruns).
-- **[REQ-QA-03]** `./scripts/verify_compliance.sh` (9/9 gates, including `112 KB` firmware Flash partition, `4,096 B` stack budget, and Check 9 host test coverage gate: `>= 95%` line, `>= 80%` branch) and automated HIL verification (`run_hil.py` 8/8, `webusb_test.py` 5/5, `audio_loopback.py --eq-check`) pass before sign-off.
+- **[REQ-QA-03]** `./scripts/verify_compliance.sh` (10/10 gates, including `112 KB` firmware Flash partition, `4,096 B` stack budget, Check 9 host test coverage gate: `>= 95%` line, `>= 80%` branch, and Check 10 WebUSB Studio Node unit tests) and automated HIL verification (`run_hil.py` 8/8, `webusb_test.py` 5/5, `audio_loopback.py --eq-check`) pass before sign-off.

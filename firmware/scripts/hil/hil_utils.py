@@ -76,7 +76,11 @@ def openocd_flash_elf(elf_path: str | Path) -> str:
     elf = Path(elf_path).resolve()
     if not elf.exists():
         raise FileNotFoundError(f"ELF not found: {elf}")
-    proc = _run_openocd(f"program {elf} verify reset exit", timeout_s=60.0)
+    proc = _run_openocd(
+        f"adapter speed 1000; reset_config srst_only srst_nogate connect_assert_srst; "
+        f"program {elf} verify reset exit",
+        timeout_s=60.0,
+    )
     return f"{proc.stdout}\n{proc.stderr}"
 
 

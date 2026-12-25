@@ -27,7 +27,7 @@ agent = globals()["agent"]
 log = globals()["log"]
 
 STATIC_DEEP_PREFIX = """You are a stateless Goldfish embedded firmware auditor executing `/review-deep` on CLAK2 (STM32H7B0VBT6 C++23 bare-metal composite UAC1+WebUSB DAC @ 122.88 MHz VOS2).
-Tier 0 deterministic gates (`cd firmware && ./scripts/verify_compliance.sh` — 9/9 checks including zero heap, float literals, math flags, clang-format, host/ASan/UBSan tests, modernization scanner + host/ARM clang-tidy, ARM Full LTO Release build, `verify_elf.py` Layer 2 ELF codegen/placement/VFP/`.stack_sizes` depth, and `check_coverage.py` >=95% line / >=80% branch host coverage) have ALREADY passed. Do NOT re-audit Layer 1/2 syntax, codegen, or formatting.
+Tier 0 deterministic gates (`cd firmware && ./scripts/verify_compliance.sh` — 10/10 checks including zero heap, float literals, math flags, clang-format, host/ASan/UBSan tests, modernization scanner + host/ARM clang-tidy, ARM Full LTO Release build, `verify_elf.py` Layer 2 ELF codegen/placement/VFP/`.stack_sizes` depth, `check_coverage.py` >=95% line / >=80% branch host coverage, and Check 10 WebUSB Node unit tests) have ALREADY passed. Do NOT re-audit Layer 1/2 syntax, codegen, or formatting.
 
 Global Rules:
 1. Cite exact `file:line` and register/symbol names for every claim.

@@ -74,7 +74,15 @@ python3 firmware/scripts/hil/audio_loopback.py --dsp-check --level-dbfs -3.0
 
 ## 5. Recorded Baseline Results
 
-### 5.1 Waves 1–4 + Audit Hardening Release Baseline (`2026-12-24`, `dd65148`)
+### 5.1 v2.1 Release Baseline (`2026-12-25`, DSP + WebUSB + Flash NVM + Perf/Readability Polish)
+
+- **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 56,268 / 114,688 B` (`49.1%`), `ITCM 21,520 / 65,536 B` (`32.8%`), `AXISRAM_RO ~32.6 KB / 64 KB`, `DTCM 8,852 / 105,472 B` (`8.4%`), static worst-case `Stack 2,540 / 8,192 B` (budget `4,096 B`), `VFP 757 ops`.
+- **Compliance (`./scripts/verify_compliance.sh`)**: **10/10 PASS** (`199/199` host & ASan/UBSan tests; coverage `98.8%` line / `88.0%` branch across 36 files; Check 10 WebUSB Studio `39/39` Node tests, `94.19%` line / `85.94%` branch).
+- **BV-01..BV-08 (`run_hil.py --elf firmware/build/fw.elf`)**: **8/8 PASS** (`96 kHz S24_3LE` bypass `dma_max=4,340 cyc` / `35.3 us` / `3.5%` of `1 ms`, `usb_max=2,638 cyc`, `stk=1,024 B`, `urun_delta=0`).
+- **BV-09 (`webusb_test.py`)**: **5/5 PASS** (`flags=0x0001`, concurrent `96 kHz` streaming `urun_delta=0`, live Flash `NVM_SAVE` `erases=0->0`, `urun_delta=0`, OpenOCD hardware reset persistence verified).
+- **BV-10 (`audio_loopback.py --eq-check --level-dbfs -3.0`)**: **PASS** (`+0.00 dB` max error across all 20 L/R measurements at `48/96 kHz`, max `48k/96k` parity `0.144 dB`; 10-band SVF + `Speaker ±30° ITD` + `SoftClipper` stress @ `96 kHz S24_3LE`: `dma_cyc=38,108` / `31.0%` of `1 ms`, `isr_cyc=41,302`, `stk_used=1,024 B`, `urun_delta=0`; 10× Bell + ITD + SoftClipper: `dma_cyc=34,214` / `27.8%` of `1 ms`).
+
+### 5.2 Waves 1–4 + Audit Hardening Release Baseline (`2026-12-24`, `dd65148`)
 
 - **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 59,300 / 114,688 B` (`51.7%`), `ITCM 45,564 / 65,536 B` (`69.5%`), `DTCM 8,564 / 105,472 B` (`8.1%`), static worst-case `Stack 3,436 / 8,192 B` (budget `4,096 B`), `VFP 708 ops`.
 - **Compliance (`./scripts/verify_compliance.sh`)**: **9/9 PASS** (`Lines 2355/2386 = 98.7%`, `Branches 1071/1214 = 88.2%` across 35 files).
@@ -82,7 +90,7 @@ python3 firmware/scripts/hil/audio_loopback.py --dsp-check --level-dbfs -3.0
 - **BV-09 (`webusb_test.py`)**: **5/5 PASS** (`flags=0x0001`, MS OS 2.0 `0x00B2` / `178 B`, concurrent `96 kHz` streaming `urun_delta=0`, live Flash `NVM_SAVE` `writes=3->4, erases=0->0, urun_delta=0`, dedup `0x04`, cooldown `0x05`, preset survived firmware reflash and OpenOCD hardware reset).
 - **BV-10 (`audio_loopback.py --eq-check --level-dbfs -3.0`)**: **PASS** (`+0.00 dB` max error across all 20 L/R measurements at `48/96 kHz`, max `48k/96k` parity `0.146 dB`; 10-band SVF + `Speaker ±30° ITD` + `SoftClipper` stress @ `96 kHz S24_3LE`: `dma_cyc=48,275` / `39.3%` of `1 ms`, `isr_cyc=51,467`, `stk_used=1,764 B`, `urun_delta=0`).
 
-### 5.2 Historical Bring-Up Baselines (`2026-12-22`, `122.88 MHz VOS2 + Full ITCM + UAC1 24-bit Packed 96/48 kHz + 16-bit 48 kHz`)
+### 5.3 Historical Bring-Up Baselines (`2026-12-22`, `122.88 MHz VOS2 + Full ITCM + UAC1 24-bit Packed 96/48 kHz + 16-bit 48 kHz`)
 
 - **Build**:
   - `stm32h7b0-release` (Full LTO): `.itcm_vector` `1024 B` + `.itcm` `28816 B` (`45.5%` of `64 KB` ITCM), `.boot_text` `1148 B` in Flash, `.rodata` `868 B`, `.data` `2236 B`, `.bss` `3676 B`, `.dma_buffers` `1568 B`.
