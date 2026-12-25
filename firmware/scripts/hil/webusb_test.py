@@ -68,7 +68,7 @@ EXPECTED_FW_VERSION = (2, 1, 0)
 EXPECTED_MAX_BANDS = 10
 
 UDEV_INSTALL_CMD = (
-    "sudo cp firmware/web/99-clak2-webusb.rules /etc/udev/rules.d/ && "
+    "sudo cp web/99-clak2-webusb.rules /etc/udev/rules.d/ && "
     "sudo udevadm control --reload-rules && sudo udevadm trigger"
 )
 

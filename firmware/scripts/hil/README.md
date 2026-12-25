@@ -70,7 +70,7 @@ python3 firmware/scripts/hil/audio_loopback.py --capture-card 1 --capture-device
 
 Exercises the composite WebUSB Vendor Bulk interface (`CAFE:4010`, Interface 2, `EP 0x02`/`0x82`) and Bank 1 `FLASH_NVM` preset persistence across 5 checks: BOS / MS OS 2.0 descriptors, CRC-32 RPCs with error recovery, concurrent `96 kHz S24_3LE` streaming, live `NVM_SAVE` (dedup, `2 s` cooldown, `0` underruns), and persistence across OpenOCD hardware reset.
 
-On Linux, install `firmware/web/99-clak2-webusb.rules` first (see `firmware/web/README.md`), then run:
+On Linux, install `web/99-clak2-webusb.rules` first (see `web/README.md`), then run:
 
 ```bash
 python3 firmware/scripts/hil/webusb_test.py

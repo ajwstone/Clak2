@@ -19,7 +19,7 @@ Unplug and replug the DAC if it was already connected.
 Native ES modules and the WebUSB API require a secure origin (`http://127.0.0.1` or `https://`), not `file://`.
 
 ```bash
-cd firmware/web
+cd web
 npm run serve
 ```
 
@@ -30,7 +30,7 @@ Then open <http://127.0.0.1:8080/> in Chromium, Chrome, or Edge. Override the po
 Requires Node.js >= 22 (verified on Node v24):
 
 ```bash
-cd firmware/web
+cd web
 npm test
 npm run test:cov
 ```

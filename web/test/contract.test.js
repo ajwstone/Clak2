@@ -41,7 +41,7 @@ import { Clak2Transport } from "../src/transport.js";
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(TEST_DIR, "..");
-const FW_DIR = path.resolve(WEB_DIR, "..");
+const FW_DIR = path.resolve(WEB_DIR, "..", "firmware");
 const BRIDGE_PATH =
   process.env.CLAK2_WEBUSB_BRIDGE ||
   path.join(FW_DIR, "build_host", "clak2_webusb_bridge");

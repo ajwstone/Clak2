@@ -11,7 +11,7 @@ No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register d
 | **MCU** | STM32H7B0VBT6 (`LQFP100`, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash) |
 | **Memory & Safety** | 8-region MPU: `112 KB` Flash (Sectors 0–13) + `16 KB` `FLASH_NVM` (Sectors 14–15), `64 KB` ITCM (`.itcm_vector` + `.itcm_text`), `64 KB` `AXISRAM_RX` (`.axi_text` cold non-ISR code), `8 KB` `DTCM_RO` (`.rodata`), `128 KB` DTCM (`1 KB` MPU `NO_ACCESS` stack guard + `8 KB` stack + `.data`/`.bss` + `DTCM_NOINIT` + `DTCM_EMERGENCY`), `128 KB` Non-Cacheable `AHBSRAM` (`.dma_buffers`) |
 | **Clocking** | External `12.288 MHz` CMOS oscillator (`HSE_BYPASS`); `PLL1` → `122.88 MHz` CPU / `49.152 MHz` `SAI2_A`; `PLL3` → `48.000 MHz` `USB` / `SPI2` / `LPUART1` / `ADC1` (`6.0 MHz`) |
-| **Audio USB & Control** | Composite `bcdUSB 2.10` `USB_OTG_HS` embedded FS PHY (`DWC2` Slave/FIFO), UAC1 Async feedback (`AUDIO_FEEDBACK_METHOD_FIFO_COUNT`), stereo `Alt 1`: `S24_3LE` `96 kHz` (default) & `48 kHz`, `Alt 2`: `S16_LE` `48 kHz` + Interface 2 **WebUSB Vendor Bulk** (`EP 0x02`/`0x82`, `64 B`, BOS + MS OS 2.0 WinUSB) + browser studio in `firmware/web/` |
+| **Audio USB & Control** | Composite `bcdUSB 2.10` `USB_OTG_HS` embedded FS PHY (`DWC2` Slave/FIFO), UAC1 Async feedback (`AUDIO_FEEDBACK_METHOD_FIFO_COUNT`), stereo `Alt 1`: `S24_3LE` `96 kHz` (default) & `48 kHz`, `Alt 2`: `S16_LE` `48 kHz` + Interface 2 **WebUSB Vendor Bulk** (`EP 0x02`/`0x82`, `64 B`, BOS + MS OS 2.0 WinUSB) + browser studio in `web/` |
 | **DAC & Output Stage** | `PCM5122PWR` (`SPI2` Mode 1, `1.5 Mbps`, readback-verified) + `SAI2_Block_A` Master TX (`32-bit` I2S, `DMA1_Stream1` circular) + `OPA1622` (`6.35 mm` `J1` & `3.5 mm` `CN1`) |
 | **Volume & Telemetry** | `10 kΩ` potentiometer → `OPAMP1` → `ADC1` (`DMA1_Stream0`, `TIM6` `100 Hz`) superloop-only `SPI2` volume taper; `PA6` (`DAC2_OUT1`) status LED; non-blocking `LPUART1` NDJSON TX + optional DSP CLI RX (`115200 8N1`) |
 | **Fault Protection** | `COMP1`/`COMP2` rail-drop trips (ITCM NVIC Prio `0`, `< 1 us` dual-`BSRR` shutdown & mute, latched `kRailFault`), `DTS` thermal trip (`85 °C` / `-10 °C`, Prio `3`), and `IWDG1` supervision |
@@ -26,12 +26,12 @@ No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register d
 │   ├── inc/clak2/       # Portable headers (pal, bsp, dsp, drv, pwr, svc, usb, app, target)
 │   ├── src/             # Implementations, startup, fast ITCM memcpy, syscall stubs, main
 │   ├── test/            # Host Google Tests (standard + ASan/UBSan + coverage)
-│   ├── web/             # Zero-dependency WebUSB DSP Studio (native ES modules + Node tests)
 │   ├── linker/          # stm32h7b0.ld memory layout
 │   ├── cmake/           # CompilerOptions.cmake and Dependencies.cmake
 │   ├── ext/             # Git submodules (stm32h7xx-hal-driver, cmsis-device-h7, cmsis-core, tinyusb, googletest)
 │   ├── scripts/         # Compliance checks, ELF/stack audit, coverage gate, hardware-doc query, HIL suite
 │   └── docs/            # Normative specs, architecture map, bench baseline, review standard
+├── web/                 # Zero-dependency WebUSB DSP Studio (native ES modules + Node tests)
 ├── hardware/            # PCB schematics, BOM, Gerbers, and reference PDFs
 └── util/                # Supporting utilities
 ```
@@ -66,7 +66,7 @@ python3 scripts/hil/audio_loopback.py --eq-check --level-dbfs -3.0
 python3 scripts/hil/audio_loopback.py --lr-only
 
 # 8. Launch & test the WebUSB DSP Studio (requires Node.js >= 22)
-cd web && npm test && npm run serve
+cd ../web && npm test && npm run serve
 ```
 
 ## Verified v2.1.1 Metrics (`122.88 MHz VOS2`, Full LTO)
@@ -91,5 +91,5 @@ cd web && npm test && npm run serve
 - [Architecture & Concurrency Map (`architecture_map.md`)](firmware/docs/architecture_map.md) — layer DAG, MPU table, NVIC priorities, cross-ISR state
 - [Bench Verification & Baseline (`bench_verification.md`)](firmware/docs/bench_verification.md) — telemetry contract, HIL acceptance criteria, loopback results
 - [HIL Runner Guide (`scripts/hil/README.md`)](firmware/scripts/hil/README.md) — pytest/standalone HIL, `webusb_test.py`, `dsp_ab.py`, and `audio_loopback.py` usage
-- [WebUSB DSP Studio (`web/README.md`)](firmware/web/README.md) — browser studio setup, Linux udev rule, tests, and module architecture
+- [WebUSB DSP Studio (`web/README.md`)](web/README.md) — browser studio setup, Linux udev rule, tests, and module architecture
 - [Agent & Execution Guidelines](AGENTS.md) · [Firmware Guidelines](firmware/AGENTS.md)

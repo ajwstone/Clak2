@@ -205,11 +205,12 @@ fi
 
 # Check 10: WebUSB Studio Node Unit Tests
 echo -n "Check 10 - WebUSB Studio Node unit tests... "
-if [ -d "web/test" ]; then
+WEB_DIR="${PROJECT_ROOT}/../web"
+if [ -d "${WEB_DIR}/test" ]; then
     if ! command -v node >/dev/null 2>&1; then
         echo -e "${RED}[FAILED] (node not found on PATH)${NC}"
         FAILURES=$((FAILURES + 1))
-    elif WEB_OUT=$(cd "${PROJECT_ROOT}/web" && CLAK2_REQUIRE_CONTRACT=1 node --test test/*.test.js 2>&1); then
+    elif WEB_OUT=$(cd "${WEB_DIR}" && CLAK2_REQUIRE_CONTRACT=1 node --test test/*.test.js 2>&1); then
         WEB_PASS=$(printf '%s\n' "${WEB_OUT}" | grep -E 'pass [0-9]+' | tail -n 1 | awk '{print $NF}' || true)
         WEB_TESTS=$(printf '%s\n' "${WEB_OUT}" | grep -E 'tests [0-9]+' | tail -n 1 | awk '{print $NF}' || true)
         if [ -n "${WEB_PASS}" ] && [ -n "${WEB_TESTS}" ]; then
