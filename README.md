@@ -1,21 +1,22 @@
 # CLAK2 (`dac_stm32h7b`) USB DAC
 
-Bare-metal **C++23** USB Audio Class 1 (UAC1) Full-Speed DAC and headphone amplifier firmware for the **STM32H7B0VBT6** (`CLAK2` PCB1), paired with a TI **PCM5122PWR** DAC, **OPA1622** headphone output stage, and **TPS65131** dual-rail supply.
+Bare-metal **C++23** composite USB Audio Class 1 (UAC1) Full-Speed + **WebUSB Vendor Bulk** DSP DAC and headphone amplifier firmware for the **STM32H7B0VBT6** (`CLAK2` PCB1), paired with a TI **PCM5122PWR** DAC, **OPA1622** headphone output stage, and **TPS65131** dual-rail supply.
 
-No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register drivers only, and full LTO with zero-wait-state ITCM execution.
+No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register drivers only, zero-Flash-fetch runtime execution (Full LTO with hot code in ITCM, cold code in `AXISRAM_RX`, and constants in `DTCM_RO`), internal Bank 1 Flash wear-leveled preset persistence, and a zero-dependency WebUSB browser DSP studio.
 
 ## Key Specifications
 
 | Subsystem | Detail |
 | :--- | :--- |
 | **MCU** | STM32H7B0VBT6 (`LQFP100`, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash) |
-| **Memory & Safety** | `64 KB` ITCM (relocated `.text` + vectors), `128 KB` DTCM (`1 KB` MPU `NO_ACCESS` stack guard + `8 KB` stack), `1 MB` AXI SRAM (D-Cached), `128 KB` AHB SRAM1+2 (Non-Cacheable `.dma_buffers`) |
+| **Memory & Safety** | 8-region MPU: `112 KB` Flash (Sectors 0–13) + `16 KB` `FLASH_NVM` (Sectors 14–15), `64 KB` ITCM (`.itcm_vector` + `.itcm_text`), `64 KB` `AXISRAM_RX` (`.axi_text` cold non-ISR code), `8 KB` `DTCM_RO` (`.rodata`), `128 KB` DTCM (`1 KB` MPU `NO_ACCESS` stack guard + `8 KB` stack + `.data`/`.bss` + `DTCM_NOINIT` + `DTCM_EMERGENCY`), `128 KB` Non-Cacheable `AHBSRAM` (`.dma_buffers`) |
 | **Clocking** | External `12.288 MHz` CMOS oscillator (`HSE_BYPASS`); `PLL1` → `122.88 MHz` CPU / `49.152 MHz` `SAI2_A`; `PLL3` → `48.000 MHz` `USB` / `SPI2` / `LPUART1` / `ADC1` (`6.0 MHz`) |
-| **Audio USB (UAC1 FS)** | `USB_OTG_HS` embedded FS PHY (`DWC2` Slave/FIFO), Async feedback (`AUDIO_FEEDBACK_METHOD_FIFO_COUNT`), stereo `Alt 1`: `S24_3LE` `96 kHz` (default) & `48 kHz`, `Alt 2`: `S16_LE` `48 kHz` |
+| **Audio USB & Control** | Composite `bcdUSB 2.10` `USB_OTG_HS` embedded FS PHY (`DWC2` Slave/FIFO), UAC1 Async feedback (`AUDIO_FEEDBACK_METHOD_FIFO_COUNT`), stereo `Alt 1`: `S24_3LE` `96 kHz` (default) & `48 kHz`, `Alt 2`: `S16_LE` `48 kHz` + Interface 2 **WebUSB Vendor Bulk** (`EP 0x02`/`0x82`, `64 B`, BOS + MS OS 2.0 WinUSB) + browser studio in `firmware/web/` |
 | **DAC & Output Stage** | `PCM5122PWR` (`SPI2` Mode 1, `1.5 Mbps`, readback-verified) + `SAI2_Block_A` Master TX (`32-bit` I2S, `DMA1_Stream1` circular) + `OPA1622` (`6.35 mm` `J1` & `3.5 mm` `CN1`) |
-| **Volume & Telemetry** | `10 kΩ` potentiometer → `OPAMP1` → `ADC1` (`DMA1_Stream0`, `TIM6` `100 Hz`) superloop-only `SPI2` volume taper; `PA6` (`DAC2_OUT1`) status LED; non-blocking `LPUART1` NDJSON (`115200 8N1`) |
+| **Volume & Telemetry** | `10 kΩ` potentiometer → `OPAMP1` → `ADC1` (`DMA1_Stream0`, `TIM6` `100 Hz`) superloop-only `SPI2` volume taper; `PA6` (`DAC2_OUT1`) status LED; non-blocking `LPUART1` NDJSON TX + optional DSP CLI RX (`115200 8N1`) |
 | **Fault Protection** | `COMP1`/`COMP2` rail-drop trips (ITCM NVIC Prio `0`, `< 1 us` dual-`BSRR` shutdown & mute, latched `kRailFault`), `DTS` thermal trip (`85 °C` / `-10 °C`, Prio `3`), and `IWDG1` supervision |
-| **v1 DSP Chain** | Bitwise non-finite sanitization → 1st-order DC-blocking HPF → branchless `vmaxnm`/`vminnm` Q31 saturation + 4-frame linear taper underrun concealment (hardware FPU `FZ`/`DN`) |
+| **DSP Chain (`DspPipeline`)** | 4-stage variadic `DspChain` in single-precision FPU (`DcBlocker` → 10-band Cytomic/ZDF `SvfEq<10>` with Bell-first `ProcessPair` → BS2B / `Speaker ±30° ITD` crossfeed → branchless C¹ cubic `SoftClipper`), lock-free 2-slot double-buffered coefficients, 4-frame linear taper underrun concealment, and branchless Q31 formatting |
+| **Preset Persistence (`FLASH_NVM`)** | Internal Bank 1 Sectors 14–15 (`2 × 8 KB`, `64 × 128 B` append-only ping-pong log = `1.28M` save endurance), IEEE 802.3 CRC-32 + commit-word-last `128-bit` programming, deduplication, `2 s` cooldown, zero-underrun live save during `96 kHz` playback, and boot-only `BFHFNMIGN+FAULTMASK` torn-ECC recovery |
 
 ## Repository Layout
 
@@ -25,6 +26,7 @@ No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register d
 │   ├── inc/clak2/       # Portable headers (pal, bsp, dsp, drv, pwr, svc, usb, app, target)
 │   ├── src/             # Implementations, startup, fast ITCM memcpy, syscall stubs, main
 │   ├── test/            # Host Google Tests (standard + ASan/UBSan + coverage)
+│   ├── web/             # Zero-dependency WebUSB DSP Studio (native ES modules + Node tests)
 │   ├── linker/          # stm32h7b0.ld memory layout
 │   ├── cmake/           # CompilerOptions.cmake and Dependencies.cmake
 │   ├── ext/             # Git submodules (stm32h7xx-hal-driver, cmsis-device-h7, cmsis-core, tinyusb, googletest)
@@ -49,37 +51,45 @@ ctest --preset host-sanitizers
 cmake --preset stm32h7b0-release && cmake --build --preset stm32h7b0-release
 cmake --preset stm32h7b0-debug   && cmake --build --preset stm32h7b0-debug
 
-# 4. Run full 9-check compliance gate (zero-heap, FPU, formatting, tests, clang-tidy, LTO ELF/stack, coverage)
+# 4. Run full 10-check compliance gate (zero-heap, FPU, formatting, tests, clang-tidy, LTO ELF/stack, coverage, WebUSB Node tests)
 ./scripts/verify_compliance.sh
 
 # 5. Flash via ST-LINK V3 / OpenOCD
-openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c "program build/fw.elf verify reset exit"
+openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c "adapter speed 1000; reset_config srst_only srst_nogate connect_assert_srst; program build/fw.elf verify reset exit"
 
-# 6. Run automated Hardware-in-the-Loop (HIL) suite (8 checks)
+# 6. Run automated Hardware-in-the-Loop (HIL) suites
 python3 scripts/hil/run_hil.py --elf build/fw.elf
+python3 scripts/hil/webusb_test.py
 
-# 7. Optional: analog loopback & 12-segment time-sequenced L/R channel check
+# 7. Optional: analog loopback DSP/EQ & L/R channel checks
+python3 scripts/hil/audio_loopback.py --eq-check --level-dbfs -3.0
 python3 scripts/hil/audio_loopback.py --lr-only
+
+# 8. Launch & test the WebUSB DSP Studio (requires Node.js >= 22)
+cd web && npm test && npm run serve
 ```
 
-## Verified v2.0 Metrics (`122.88 MHz VOS2`, Full LTO)
+## Verified v2.1.1 Metrics (`122.88 MHz VOS2`, Full LTO)
 
 | Metric | Measured | Budget / Limit |
 | :--- | ---: | ---: |
-| **Flash** | `37,452 B` (`28.6%`) | `131,072 B` |
-| **ITCM** | `35,648 B` (`54.4%`) | `65,536 B` |
-| **DTCM static** | `5,944 B` (`4.9%`) | `121,280 B` |
-| **Main stack (static / live HIL)** | `1,528 B` / `472–656 B` | `8,192 B` (`4,096 B` budget) |
-| **`DMA1_Stream1` peak (`96 kHz`)** | `5,715 cyc` (`46.5 us`, `4.65%`) | `122,880 cyc` (`1 ms`) |
-| **`OTG_HS` peak** | `2,617 cyc` (`21.3 us`) | — |
-| **Compliance gate** | `9 / 9 PASS` | — |
-| **Host coverage (Line / Branch)** | `98.0%` / `85.7%` | `95.0%` / `80.0%` |
-| **Automated HIL / L/R Routing** | `8 / 8 PASS` · `12 / 12 PASS` | `0` glitches, `0` swaps |
+| **Flash (app partition)** | `57,464 B` (`50.1%`) | `114,688 B` (`112 KB`) |
+| **ITCM** | `22,000 B` (`33.6%`) | `65,536 B` |
+| **`AXISRAM_RX` (`.axi_text`)** | `~32.6 KB` (`~51%`) | `65,536 B` |
+| **DTCM static (`.data` + `.bss`)** | `9,540 B` (`9.0%`) | `105,472 B` |
+| **Main stack (static / live HIL)** | `2,220 B` / `592–824 B` | `8,192 B` (`4,096 B` budget) |
+| **`DMA1_Stream1` peak (`96 kHz` bypass)** | `4,305 cyc` (`35.0 us`, `3.5%`) | `122,880 cyc` (`1 ms`) |
+| **`DMA1_Stream1` peak (`96 kHz` 10-band+ITD+SC)** | `38,065 cyc` (`310 us`, `31.0%`) | `122,880 cyc` (`1 ms`) |
+| **`OTG_HS` peak** | `2,625 cyc` (`21.4 us`) | — |
+| **Compliance gate** | `10 / 10 PASS` | `199/199` C++ · `39/39` WebUSB |
+| **Host coverage (Line / Branch)** | `98.8%` / `88.0%` | `95.0%` / `80.0%` |
+| **HIL / WebUSB NVM / Loopback EQ** | `8/8 PASS` · `5/5 PASS` · `+0.00 dB` | `0.139 dB` parity, `0` underruns |
 
 ## Documentation
 
 - [Requirements Specification (`reqs.md`)](firmware/docs/reqs.md) — normative `[REQ-*]` contract
 - [Architecture & Concurrency Map (`architecture_map.md`)](firmware/docs/architecture_map.md) — layer DAG, MPU table, NVIC priorities, cross-ISR state
 - [Bench Verification & Baseline (`bench_verification.md`)](firmware/docs/bench_verification.md) — telemetry contract, HIL acceptance criteria, loopback results
-- [HIL Runner Guide (`scripts/hil/README.md`)](firmware/scripts/hil/README.md) — pytest/standalone HIL and `audio_loopback.py` usage
+- [HIL Runner Guide (`scripts/hil/README.md`)](firmware/scripts/hil/README.md) — pytest/standalone HIL, `webusb_test.py`, `dsp_ab.py`, and `audio_loopback.py` usage
+- [WebUSB DSP Studio (`web/README.md`)](firmware/web/README.md) — browser studio setup, Linux udev rule, tests, and module architecture
 - [Agent & Execution Guidelines](AGENTS.md) · [Firmware Guidelines](firmware/AGENTS.md)

@@ -54,8 +54,32 @@ python3 firmware/scripts/hil/audio_loopback.py
 # Fast 12-segment time-sequenced L/R channel routing check across all 3 USB modes
 python3 firmware/scripts/hil/audio_loopback.py --lr-only
 
+# BV-10: 10-band Cytomic SVF EQ analytical accuracy + stress check
+python3 firmware/scripts/hil/audio_loopback.py --eq-check --level-dbfs -3.0
+
+# BS2B / ITD crossfeed and SoftClipper loopback check
+python3 firmware/scripts/hil/audio_loopback.py --dsp-check --level-dbfs -3.0
+
 # Specify capture card/device or lower level (e.g. -18.0 dBFS when DAC is at 0 dB unity)
 python3 firmware/scripts/hil/audio_loopback.py --capture-card 1 --capture-device 0 --level-dbfs -18.0
 ```
 
 > **Line-In Headroom Note**: Consumer motherboard codecs (e.g. Realtek ALC892) clip around `~1 Vrms` before the capture PGA; when testing CLAK2 at `0.0 dB` unity (`vol=48`), use `--level-dbfs -18.0` to stay in the linear window.
+
+## WebUSB + Internal Flash NVM Verification (`webusb_test.py`, BV-09)
+
+Exercises the composite WebUSB Vendor Bulk interface (`CAFE:4010`, Interface 2, `EP 0x02`/`0x82`) and Bank 1 `FLASH_NVM` preset persistence across 5 checks: BOS / MS OS 2.0 descriptors, CRC-32 RPCs with error recovery, concurrent `96 kHz S24_3LE` streaming, live `NVM_SAVE` (dedup, `2 s` cooldown, `0` underruns), and persistence across OpenOCD hardware reset.
+
+On Linux, install `firmware/web/99-clak2-webusb.rules` first (see `firmware/web/README.md`), then run:
+
+```bash
+python3 firmware/scripts/hil/webusb_test.py
+```
+
+## Interactive LPUART1 DSP A/B Console (`dsp_ab.py`)
+
+Lightweight serial utility for quick live A/B switching of crossfeed presets (`0..4`), `SoftClipper`, EQ bypass, and AutoEQ `.txt` profile loading over the ST-LINK V3 LPUART1 virtual COM port:
+
+```bash
+python3 firmware/scripts/hil/dsp_ab.py
+```
