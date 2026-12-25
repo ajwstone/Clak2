@@ -1,4 +1,4 @@
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -14,7 +14,7 @@
 
 namespace clak2::dsp {
 
-CLAK2_AXI_COLD void SimpleDspPipeline::PublishCompiledCoeffs() noexcept {
+CLAK2_AXI_COLD void DspPipeline::PublishCompiledCoeffs() noexcept {
   const auto active = active_slot_.load(std::memory_order_relaxed);
   const auto next = static_cast<uint8_t>(active ^ 1U);
   const auto rate_f = static_cast<float>(sample_rate_hz_);
@@ -31,7 +31,7 @@ CLAK2_AXI_COLD void SimpleDspPipeline::PublishCompiledCoeffs() noexcept {
 }
 
 CLAK2_AXI_COLD void
-SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
+DspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
   if (sample_rate_hz == 0U) {
     return;
   }
@@ -39,15 +39,13 @@ SimpleDspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
   PublishCompiledCoeffs();
 }
 
-CLAK2_AXI_COLD void
-SimpleDspPipeline::SetConfig(const DspConfig &config) noexcept {
+CLAK2_AXI_COLD void DspPipeline::SetConfig(const DspConfig &config) noexcept {
   current_config_ = config;
   PublishCompiledCoeffs();
 }
 
-CLAK2_AXI_COLD void
-SimpleDspPipeline::Configure(uint32_t sample_rate_hz,
-                             const DspConfig &config) noexcept {
+CLAK2_AXI_COLD void DspPipeline::Configure(uint32_t sample_rate_hz,
+                                           const DspConfig &config) noexcept {
   if (sample_rate_hz != 0U) {
     sample_rate_hz_ = sample_rate_hz;
   }

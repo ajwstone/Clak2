@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/vendor_bulk.hpp"
@@ -183,7 +183,7 @@ TEST(WebUsbProtocolTest, ComputeCrc32MatchesStandardIeee8023Vectors) {
 
 TEST(WebUsbProtocolTest, UnmountedTransportResetsParserAndEmitsNoTx) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -223,7 +223,7 @@ TEST(WebUsbProtocolTest, UnmountedTransportResetsParserAndEmitsNoTx) {
 
 TEST(WebUsbProtocolTest, GetInfoReturnsAllFieldsAndRejectsNonEmptyPayload) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   WebUsbDspService svc{};
 
   const WebUsbInfoSnapshot info{
@@ -294,7 +294,7 @@ TEST(WebUsbProtocolTest, GetInfoReturnsAllFieldsAndRejectsNonEmptyPayload) {
 
 TEST(WebUsbProtocolTest, GetDspConfigRoundTripsDefaultsAllPresetsAndBadLen) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -399,7 +399,7 @@ TEST(WebUsbProtocolTest, GetDspConfigRoundTripsDefaultsAllPresetsAndBadLen) {
 
 TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -521,7 +521,7 @@ TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
 
 TEST(WebUsbProtocolTest, SetEqBandUpdatesClampsAndChecksArgsAndLength) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -604,7 +604,7 @@ TEST(WebUsbProtocolTest, SetEqBandUpdatesClampsAndChecksArgsAndLength) {
 
 TEST(WebUsbProtocolTest, SetGlobalUpdatesClampsAndChecksLength) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -680,7 +680,7 @@ TEST(WebUsbProtocolTest, SetGlobalUpdatesClampsAndChecksLength) {
 
 TEST(WebUsbProtocolTest, ResetDspRestoresDefaultsAndRejectsNonEmptyPayload) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -721,7 +721,7 @@ TEST(WebUsbProtocolTest, ResetDspRestoresDefaultsAndRejectsNonEmptyPayload) {
 
 TEST(WebUsbProtocolTest, NvmSaveReturnsNotSupportedAndRejectsNonEmptyPayload) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -763,7 +763,7 @@ TEST(WebUsbProtocolTest, NvmSaveWithCallbackForwardsStatusWritesAndErases) {
   };
 
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   dsp::DspConfig custom_cfg{};
   custom_cfg.crossfeed = dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kJMeier);
   custom_cfg.soft_clipper.enabled = true;
@@ -839,7 +839,7 @@ TEST(WebUsbProtocolTest, NvmSaveWithCallbackForwardsStatusWritesAndErases) {
 
 TEST(WebUsbProtocolTest, GetInfoReportsHasNvmFlagBit) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   WebUsbDspService svc{};
 
   const WebUsbInfoSnapshot info{
@@ -863,7 +863,7 @@ TEST(WebUsbProtocolTest, GetInfoReportsHasNvmFlagBit) {
 
 TEST(WebUsbProtocolTest, UnknownOpcodeReturnsUnknownOpStatus) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -881,7 +881,7 @@ TEST(WebUsbProtocolTest, UnknownOpcodeReturnsUnknownOpStatus) {
 
 TEST(WebUsbProtocolTest, ChunkedRxPartialTxAndBackToBackFramesWork) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 
@@ -966,7 +966,7 @@ TEST(WebUsbProtocolTest, ChunkedRxPartialTxAndBackToBackFramesWork) {
 
 TEST(WebUsbProtocolTest, GarbageBadVersionOversizedAndBadCrcResyncCleanly) {
   MockVendorBulkTransport transport{};
-  dsp::SimpleDspPipeline dsp{};
+  dsp::DspPipeline dsp{};
   const WebUsbInfoSnapshot info{};
   WebUsbDspService svc{};
 

@@ -70,7 +70,7 @@ SHARD_SPECS = {
         "manifest": (
             "Shard 3 — DSP Pipeline, USB Middleware & Application Orchestration:\n"
             "- Manifest: `firmware/inc/tusb_config.h`, `firmware/inc/clak2/dsp/*` (`dsp_chain.hpp`, "
-            "`bs2b_crossfeed.hpp`, `soft_clipper.hpp`, `svf_eq.hpp`, `simple_dsp_pipeline.hpp`, etc.), "
+            "`bs2b_crossfeed.hpp`, `soft_clipper.hpp`, `svf_eq.hpp`, `dsp_pipeline.hpp`, etc.), "
             "`firmware/src/dsp/*`, `firmware/inc/clak2/usb/*` (including `vendor_bulk_driver.hpp`), "
             "`firmware/src/usb/*`, `firmware/inc/clak2/app/*`, `firmware/test/dsp/*`, `firmware/test/usb/*`, "
             "`firmware/test/app/*`, `firmware/test/support/*`, "

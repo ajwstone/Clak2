@@ -486,7 +486,7 @@ def _verify_audio_hot_path(
         errors.append("Missing DMA1_Stream1_IRQHandler symbol")
 
     fill_entries = [s for s in syms if "FillHalfBuffer" in s[3] and s[2].lower() == "t"]
-    dsp_entries = [s for s in syms if "SimpleDspPipeline::" in s[3] and s[2].lower() == "t"]
+    dsp_entries = [s for s in syms if "DspPipeline::" in s[3] and s[2].lower() == "t"]
     hot_entries = fill_entries + dsp_entries
     hot_size = sum(s[1] or 0 for s in hot_entries)
     total_size = dma_size + hot_size
@@ -503,7 +503,7 @@ def _verify_audio_hot_path(
     vfp_count = 0
     for block in disasm_demangled.split("\n\n"):
         lines = block.splitlines()
-        if lines and ("FillHalfBuffer" in lines[0] or "SimpleDspPipeline::" in lines[0]):
+        if lines and ("FillHalfBuffer" in lines[0] or "DspPipeline::" in lines[0]):
             vfp_count += len(vfp_re.findall(block))
 
     if vfp_count < MIN_AUDIO_VFP_OPS:

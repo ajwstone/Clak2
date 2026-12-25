@@ -7,7 +7,7 @@
 #include <string>
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/svc/dsp_command.hpp"
 
@@ -194,7 +194,7 @@ TEST(DspCommandTest, FormatDspAckLineExactOutputAndBoundsCheck) {
 
 TEST(DspCommandTest, ProcessorHandlesCommandsLinesFragmentationAndOverflow) {
   MockUart uart;
-  dsp::SimpleDspPipeline dsp;
+  dsp::DspPipeline dsp;
   DspCommandProcessor proc;
 
   // Empty RX does not emit any traffic.

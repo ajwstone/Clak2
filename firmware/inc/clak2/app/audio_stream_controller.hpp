@@ -11,7 +11,7 @@
 #include "clak2/audio_profile.hpp"
 #include "clak2/common.hpp"
 #include "clak2/dsp/audio_tile.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/pal/sai.hpp"
 #include "clak2/pal/timer.hpp"
@@ -28,7 +28,7 @@ namespace clak2::app {
 /// @brief Zero-initialized DSP tile and raw PCM staging buffers kept in
 /// DTCM `.bss` rather than `.data` LMA.
 struct AudioStreamScratch {
-  static constexpr size_t kHalfBufferFrames = kSaiDmaBufferStereoFrames / 2U;
+  static constexpr size_t kHalfBufferFrames = kSaiDmaHalfStereoFrames;
   static constexpr size_t kMaxBytesPerFrame = 8U; // 24-in-32-bit stereo
   static constexpr size_t kRawPcmBufferBytes =
       kHalfBufferFrames * kMaxBytesPerFrame;
@@ -249,9 +249,7 @@ public:
     return last_fifo_frames_.load(std::memory_order_relaxed);
   }
 
-  [[nodiscard]] dsp::SimpleDspPipeline &GetDspPipeline() noexcept {
-    return dsp_;
-  }
+  [[nodiscard]] dsp::DspPipeline &GetDspPipeline() noexcept { return dsp_; }
 
 private:
   void FillHalfBuffer(std::span<SampleQ31> out_pcm,
@@ -295,7 +293,7 @@ private:
   TPlatform::UsbSource &usb_source_;
   TPlatform::Timer &timer_;
   AudioStreamScratch &scratch_;
-  dsp::SimpleDspPipeline dsp_{};
+  dsp::DspPipeline dsp_{};
   static_assert(std::atomic<const AudioPlaybackProfile *>::is_always_lock_free,
                 "active_profile_ must be lock-free atomic for DMA1 ISR");
   std::atomic<const AudioPlaybackProfile *> active_profile_{nullptr};

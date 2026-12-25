@@ -74,13 +74,13 @@ python3 firmware/scripts/hil/audio_loopback.py --dsp-check --level-dbfs -3.0
 
 ## 5. Recorded Baseline Results
 
-### 5.1 v2.1 Release Baseline (`2026-12-25`, DSP + WebUSB + Flash NVM + Perf/Readability Polish)
+### 5.1 v2.1.1 Release Baseline (`2026-12-25`, `DspPipeline` + Spans/Constants/Rule-of-5 + Stack Hygiene)
 
-- **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 56,268 / 114,688 B` (`49.1%`), `ITCM 21,520 / 65,536 B` (`32.8%`), `AXISRAM_RO ~32.6 KB / 64 KB`, `DTCM 8,852 / 105,472 B` (`8.4%`), static worst-case `Stack 2,540 / 8,192 B` (budget `4,096 B`), `VFP 757 ops`.
+- **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 57,464 / 114,688 B` (`50.1%`), `ITCM 22,000 / 65,536 B` (`33.6%`), `AXISRAM_RO ~32.6 KB / 64 KB`, `DTCM 9,540 / 105,472 B` (`9.0%`), static worst-case `Stack 2,220 / 8,192 B` (budget `4,096 B`, main `732 B`, Prio 2 `344 B`), audio hot path `10,226 B`, `VFP 729 ops`.
 - **Compliance (`./scripts/verify_compliance.sh`)**: **10/10 PASS** (`199/199` host & ASan/UBSan tests; coverage `98.8%` line / `88.0%` branch across 36 files; Check 10 WebUSB Studio `39/39` Node tests, `94.19%` line / `85.94%` branch).
-- **BV-01..BV-08 (`run_hil.py --elf firmware/build/fw.elf`)**: **8/8 PASS** (`96 kHz S24_3LE` bypass `dma_max=4,340 cyc` / `35.3 us` / `3.5%` of `1 ms`, `usb_max=2,638 cyc`, `stk=1,024 B`, `urun_delta=0`).
+- **BV-01..BV-08 (`run_hil.py --elf firmware/build/fw.elf`)**: **8/8 PASS** (`96 kHz S24_3LE` bypass `dma_max=4,305 cyc` / `35.0 us` / `3.5%` of `1 ms`, `usb_max=2,625 cyc`, `stk=592 B` (`824 B` peak w/ `Alt 2`/10-band), `urun_delta=0`).
 - **BV-09 (`webusb_test.py`)**: **5/5 PASS** (`flags=0x0001`, concurrent `96 kHz` streaming `urun_delta=0`, live Flash `NVM_SAVE` `erases=0->0`, `urun_delta=0`, OpenOCD hardware reset persistence verified).
-- **BV-10 (`audio_loopback.py --eq-check --level-dbfs -3.0`)**: **PASS** (`+0.00 dB` max error across all 20 L/R measurements at `48/96 kHz`, max `48k/96k` parity `0.144 dB`; 10-band SVF + `Speaker ±30° ITD` + `SoftClipper` stress @ `96 kHz S24_3LE`: `dma_cyc=38,108` / `31.0%` of `1 ms`, `isr_cyc=41,302`, `stk_used=1,024 B`, `urun_delta=0`; 10× Bell + ITD + SoftClipper: `dma_cyc=34,214` / `27.8%` of `1 ms`).
+- **BV-10 (`audio_loopback.py --eq-check --level-dbfs -3.0`)**: **PASS** (`+0.00 dB` max error across all 20 L/R measurements at `48/96 kHz`, max `48k/96k` parity `0.139 dB`; 10-band SVF + `Speaker ±30° ITD` + `SoftClipper` stress @ `96 kHz S24_3LE`: `dma_cyc=38,065` / `31.0%` of `1 ms`, `isr_cyc=41,256`, `stk_used=824 B`, `urun_delta=0`).
 
 ### 5.2 Waves 1–4 + Audit Hardening Release Baseline (`2026-12-24`, `dd65148`)
 

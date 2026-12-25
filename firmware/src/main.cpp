@@ -8,7 +8,7 @@
 #include "clak2/app/system_manager.hpp"
 #include "clak2/bsp/board_config.hpp"
 #include "clak2/common.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/platform.hpp"
 #include "clak2/svc/dsp_command.hpp"

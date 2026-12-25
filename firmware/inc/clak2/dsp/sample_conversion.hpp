@@ -14,23 +14,25 @@
 
 namespace clak2::dsp {
 
-using clak2::StereoFrame;
+/// @brief Scale factor to convert 32-bit I2S/Q31 samples to float [-1.0, 1.0]
+/// (2^-31, exact IEEE-754 single-precision power of two).
+inline constexpr float kI2sToFloatScale = 1.0f / static_cast<float>(1ULL << 31);
 
-/// @brief Scale factor to convert 32-bit I2S/Q31 samples to float [-1.0, 1.0].
-inline constexpr float kI2sToFloatScale =
-    4.6566128730773926e-10f; // 1.0f / (1LL << 31)
+/// @brief Scale factor to convert 16-bit PCM samples to float [-1.0, 1.0]
+/// (2^-15, exact IEEE-754 single-precision power of two).
+inline constexpr float kPcm16ToFloatScale = 1.0f / static_cast<float>(1U << 15);
 
-/// @brief Scale factor to convert 16-bit PCM samples to float [-1.0, 1.0].
-inline constexpr float kPcm16ToFloatScale = 1.0f / 32768.0f; // 2^-15
+/// @brief Scale factor to convert float [-1.0, 1.0] to 32-bit I2S samples
+/// (2^31).
+inline constexpr float kFloatToI2sScale = static_cast<float>(1ULL << 31);
 
-/// @brief Scale factor to convert float [-1.0, 1.0] to 32-bit I2S samples.
-inline constexpr float kFloatToI2sScale = 2147483648.0f; // 1LL << 31.
-
-/// @brief Maximum saturating float value before conversion to Q31 I2S word.
+/// @brief Maximum saturating float value before conversion to Q31 I2S word
+/// (2^31 - 128, largest IEEE-754 single-precision float strictly < 2^31).
 inline constexpr float kMaxI2sSample = 2147483520.0f;
 
-/// @brief Minimum saturating float value before conversion to Q31 I2S word.
-inline constexpr float kMinI2sSample = -2147483648.0f;
+/// @brief Minimum saturating float value before conversion to Q31 I2S word
+/// (-2^31).
+inline constexpr float kMinI2sSample = -static_cast<float>(1ULL << 31);
 
 /// @brief Stateless 16-bit Little-Endian stereo PCM input formatter.
 struct Pcm16BitInputFormatter {
@@ -221,6 +223,10 @@ struct I2sQ31OutputFormatter {
   static constexpr void
   FormatFloatToPcm(std::span<const StereoFrame, FrameExtent> input_frames,
                    std::span<int32_t, OutExtent> output_buffer) noexcept {
+    static_assert(FrameExtent == std::dynamic_extent ||
+                      OutExtent == std::dynamic_extent ||
+                      OutExtent >= FrameExtent * kAudioChannels,
+                  "Static output span too small for input StereoFrame span");
     const size_t frames =
         std::min(input_frames.size(), output_buffer.size() / 2U);
     if (frames == 0) [[unlikely]] {
@@ -250,6 +256,10 @@ struct I2sQ31OutputFormatter {
   static constexpr void
   FormatFloatToPcmFinite(std::span<const StereoFrame, FrameExtent> input_frames,
                          std::span<int32_t, OutExtent> output_buffer) noexcept {
+    static_assert(FrameExtent == std::dynamic_extent ||
+                      OutExtent == std::dynamic_extent ||
+                      OutExtent >= FrameExtent * kAudioChannels,
+                  "Static output span too small for input StereoFrame span");
     const size_t frames =
         std::min(input_frames.size(), output_buffer.size() / 2U);
     if (frames == 0) [[unlikely]] {

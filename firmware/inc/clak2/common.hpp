@@ -54,11 +54,16 @@ static_assert(alignof(StereoFrame) == 8,
 // 2.0 ms @ 48 kHz, 1.0 ms @ 96 kHz) and exact 32-byte cache-line alignment
 // (1536 % 32 == 0).
 inline constexpr size_t kSaiDmaBufferStereoFrames = 192U;
+inline constexpr size_t kSaiDmaHalfStereoFrames =
+    kSaiDmaBufferStereoFrames / 2U; // 96.
 inline constexpr size_t kSaiDmaBufferSamples =
-    kSaiDmaBufferStereoFrames * kAudioChannels; // 384.
+    kSaiDmaBufferStereoFrames * kAudioChannels;                         // 384.
+inline constexpr size_t kSaiDmaHalfSamples = kSaiDmaBufferSamples / 2U; // 192.
 inline constexpr size_t kSaiDmaBufferBytes =
     kSaiDmaBufferSamples * sizeof(SampleQ31); // 1536.
 
+static_assert(kSaiDmaHalfStereoFrames * 2U == kSaiDmaBufferStereoFrames,
+              "SAI DMA buffer frames must split evenly into two halves");
 static_assert(kSaiDmaBufferSamples % 2U == 0U,
               "SAI DMA buffer samples must be a multiple of stereo channels");
 static_assert(kSaiDmaBufferBytes % 32U == 0U,
@@ -121,53 +126,62 @@ concept IsStdSpan =
     } && std::same_as<std::remove_cv_t<T>,
                       std::span<typename T::element_type, T::extent>>;
 
-/// @brief Safely obtains a read-only span of bytes from a trivially copyable
-/// standard-layout object (excluding std::span descriptors).
+/// @brief Safely obtains a read-only static-extent span of bytes from a
+/// trivially copyable standard-layout object (excluding std::span descriptors).
 template <typename T>
   requires(!IsStdSpan<T>)
-[[nodiscard]] inline std::span<const uint8_t>
+[[nodiscard]] inline std::span<const uint8_t, sizeof(T)>
 as_u8_span(const T &obj) noexcept {
   static_assert(std::is_trivially_copyable_v<T>,
                 "T must be trivially copyable");
   static_assert(std::is_standard_layout_v<T>, "T must be standard layout");
-  return {reinterpret_cast<const uint8_t *>(&obj), sizeof(T)};
+  return std::span<const uint8_t, sizeof(T)>{
+      reinterpret_cast<const uint8_t *>(&obj), sizeof(T)};
 }
 
 /// @brief Safely obtains a read-only span of bytes over the elements of a
-/// std::span.
+/// std::span, preserving static byte extent when Extent is known.
 template <typename E, size_t Extent>
-[[nodiscard]] inline std::span<const uint8_t>
-as_u8_span(std::span<E, Extent> s) noexcept {
+[[nodiscard]] inline auto as_u8_span(std::span<E, Extent> s) noexcept {
   using Elem = std::remove_cv_t<E>;
   static_assert(std::is_trivially_copyable_v<Elem>,
                 "Element type must be trivially copyable");
   static_assert(std::is_standard_layout_v<Elem>,
                 "Element type must be standard layout");
-  return {reinterpret_cast<const uint8_t *>(s.data()), s.size_bytes()};
+  constexpr size_t kByteExtent = (Extent == std::dynamic_extent)
+                                     ? std::dynamic_extent
+                                     : (Extent * sizeof(Elem));
+  return std::span<const uint8_t, kByteExtent>{
+      reinterpret_cast<const uint8_t *>(s.data()), s.size_bytes()};
 }
 
-/// @brief Safely obtains a writable span of bytes from a trivially copyable
-/// standard-layout object (excluding std::span descriptors).
+/// @brief Safely obtains a writable static-extent span of bytes from a
+/// trivially copyable standard-layout object (excluding std::span descriptors).
 template <typename T>
   requires(!IsStdSpan<T> && !std::is_const_v<T>)
-[[nodiscard]] inline std::span<uint8_t> as_writable_u8_span(T &obj) noexcept {
+[[nodiscard]] inline std::span<uint8_t, sizeof(T)>
+as_writable_u8_span(T &obj) noexcept {
   static_assert(std::is_trivially_copyable_v<T>,
                 "T must be trivially copyable");
   static_assert(std::is_standard_layout_v<T>, "T must be standard layout");
-  return {reinterpret_cast<uint8_t *>(&obj), sizeof(T)};
+  return std::span<uint8_t, sizeof(T)>{reinterpret_cast<uint8_t *>(&obj),
+                                       sizeof(T)};
 }
 
 /// @brief Safely obtains a writable span of bytes over the elements of a
-/// mutable std::span.
+/// mutable std::span, preserving static byte extent when Extent is known.
 template <typename E, size_t Extent>
   requires(!std::is_const_v<E>)
-[[nodiscard]] inline std::span<uint8_t>
-as_writable_u8_span(std::span<E, Extent> s) noexcept {
+[[nodiscard]] inline auto as_writable_u8_span(std::span<E, Extent> s) noexcept {
   static_assert(std::is_trivially_copyable_v<E>,
                 "Element type must be trivially copyable");
   static_assert(std::is_standard_layout_v<E>,
                 "Element type must be standard layout");
-  return {reinterpret_cast<uint8_t *>(s.data()), s.size_bytes()};
+  constexpr size_t kByteExtent = (Extent == std::dynamic_extent)
+                                     ? std::dynamic_extent
+                                     : (Extent * sizeof(E));
+  return std::span<uint8_t, kByteExtent>{reinterpret_cast<uint8_t *>(s.data()),
+                                         s.size_bytes()};
 }
 
 } // namespace clak2

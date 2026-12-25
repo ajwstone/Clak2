@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/vendor_bulk.hpp"
 #include "clak2/platform.hpp"
@@ -161,7 +161,7 @@ public:
   WebUsbDspService &operator=(WebUsbDspService &&) = delete;
 
   template <pal::VendorBulkTransport TTransport>
-  CLAK2_AXI_COLD void Poll(TTransport &transport, dsp::SimpleDspPipeline &dsp,
+  CLAK2_AXI_COLD void Poll(TTransport &transport, dsp::DspPipeline &dsp,
                            const WebUsbInfoSnapshot &info,
                            NvmSaveCallback nvm_save = {}) noexcept {
     if (!transport.IsMounted()) {
@@ -292,8 +292,7 @@ private:
   }
 
   [[nodiscard]] static size_t
-  HandleGetDspConfig(std::span<const uint8_t> payload,
-                     dsp::SimpleDspPipeline &dsp,
+  HandleGetDspConfig(std::span<const uint8_t> payload, dsp::DspPipeline &dsp,
                      std::span<uint8_t> rsp) noexcept {
     if (!payload.empty()) {
       return StatusOnly(WebUsbStatus::kBadLen, rsp);
@@ -304,8 +303,8 @@ private:
   }
 
   [[nodiscard]] static size_t
-  HandleSetDspConfig(std::span<const uint8_t> payload,
-                     dsp::SimpleDspPipeline &dsp, dsp::DspConfig &scratch_cfg,
+  HandleSetDspConfig(std::span<const uint8_t> payload, dsp::DspPipeline &dsp,
+                     dsp::DspConfig &scratch_cfg,
                      std::span<uint8_t> rsp) noexcept {
     if (payload.size() != kWebUsbDspConfigBytes) {
       return StatusOnly(WebUsbStatus::kBadLen, rsp);
@@ -320,7 +319,7 @@ private:
   }
 
   [[nodiscard]] static size_t HandleSetEqBand(std::span<const uint8_t> payload,
-                                              dsp::SimpleDspPipeline &dsp,
+                                              dsp::DspPipeline &dsp,
                                               dsp::DspConfig &scratch_cfg,
                                               std::span<uint8_t> rsp) noexcept {
     if (payload.size() != kWebUsbEqBandBytes) {
@@ -345,7 +344,7 @@ private:
   }
 
   [[nodiscard]] static size_t HandleSetGlobal(std::span<const uint8_t> payload,
-                                              dsp::SimpleDspPipeline &dsp,
+                                              dsp::DspPipeline &dsp,
                                               dsp::DspConfig &scratch_cfg,
                                               std::span<uint8_t> rsp) noexcept {
     if (payload.size() != kWebUsbGlobalBytes) {
@@ -360,7 +359,7 @@ private:
   }
 
   [[nodiscard]] static size_t HandleResetDsp(std::span<const uint8_t> payload,
-                                             dsp::SimpleDspPipeline &dsp,
+                                             dsp::DspPipeline &dsp,
                                              dsp::DspConfig &scratch_cfg,
                                              std::span<uint8_t> rsp) noexcept {
     if (!payload.empty()) {
@@ -375,7 +374,7 @@ private:
   }
 
   [[nodiscard]] static size_t HandleNvmSave(std::span<const uint8_t> payload,
-                                            dsp::SimpleDspPipeline &dsp,
+                                            dsp::DspPipeline &dsp,
                                             NvmSaveCallback nvm_save,
                                             std::span<uint8_t> rsp) noexcept {
     if (!payload.empty()) {
@@ -392,7 +391,7 @@ private:
 
   [[nodiscard]] CLAK2_AXI_COLD size_t HandleFrame(
       WebUsbOpcode opcode, uint16_t seq, std::span<const uint8_t> payload,
-      dsp::SimpleDspPipeline &dsp, const WebUsbInfoSnapshot &info,
+      dsp::DspPipeline &dsp, const WebUsbInfoSnapshot &info,
       NvmSaveCallback nvm_save) noexcept {
     // tx_pending_ == 0 is guaranteed when HandleFrame runs, so write response
     // payload directly into tx_buf_ after the 8-byte header to save 192 B

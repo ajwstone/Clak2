@@ -9,14 +9,14 @@
 #include <span>
 
 #include "clak2/common.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/sample_conversion.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
 
 namespace clak2::dsp {
 namespace {
 
-TEST(SimpleDspPipelineTest, DcBlockerAttenuatesDcAndPassesAc) {
+TEST(DspPipelineTest, DcBlockerAttenuatesDcAndPassesAc) {
   DcBlocker blocker;
   blocker.Reset();
 
@@ -47,7 +47,7 @@ TEST(SimpleDspPipelineTest, DcBlockerAttenuatesDcAndPassesAc) {
   EXPECT_GT(peak_r, 0.49f);
 }
 
-TEST(SimpleDspPipelineTest, DcBlockerSanitizesNonFiniteWithoutPoisoning) {
+TEST(DspPipelineTest, DcBlockerSanitizesNonFiniteWithoutPoisoning) {
   DcBlocker blocker;
   blocker.Reset();
 
@@ -77,8 +77,8 @@ TEST(SimpleDspPipelineTest, DcBlockerSanitizesNonFiniteWithoutPoisoning) {
   EXPECT_LT(std::fabs(clean.r - (-0.25f * DcBlocker::kAlpha)), 1e-6f);
 }
 
-TEST(SimpleDspPipelineTest, ExactQ31AndZeroOutput) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, ExactQ31AndZeroOutput) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   std::array<StereoFrame, 4> zero_frames{};
@@ -103,8 +103,8 @@ TEST(SimpleDspPipelineTest, ExactQ31AndZeroOutput) {
   EXPECT_FALSE(pipeline.IsInUnderrun());
 }
 
-TEST(SimpleDspPipelineTest, HardSaturationAndNonFiniteFlush) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, HardSaturationAndNonFiniteFlush) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   const float qnan = std::numeric_limits<float>::quiet_NaN();
@@ -150,8 +150,8 @@ TEST(SimpleDspPipelineTest, HardSaturationAndNonFiniteFlush) {
   EXPECT_FALSE(pipeline.IsInUnderrun());
 }
 
-TEST(SimpleDspPipelineTest, PartialBufferUnderrunTapersAndZeroFills) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, PartialBufferUnderrunTapersAndZeroFills) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   std::array<StereoFrame, 16> frames{};
@@ -188,9 +188,8 @@ TEST(SimpleDspPipelineTest, PartialBufferUnderrunTapersAndZeroFills) {
   }
 }
 
-TEST(SimpleDspPipelineTest,
-     FullEmptyUnderrunTapersOnceThenPureSilenceAndRecovers) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, FullEmptyUnderrunTapersOnceThenPureSilenceAndRecovers) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   // Active block establishes a non-zero last_output_frame_.
@@ -240,8 +239,8 @@ TEST(SimpleDspPipelineTest,
   EXPECT_LT(out_pcm[1], 0);
 }
 
-TEST(SimpleDspPipelineTest, ZeroLengthSpansReturnSafelyWithoutTouchingMemory) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, ZeroLengthSpansReturnSafelyWithoutTouchingMemory) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   std::array<SampleQ31, 4> sentinel_pcm{0x11111111, 0x22222222, 0x33333333,
@@ -272,8 +271,8 @@ TEST(SimpleDspPipelineTest, ZeroLengthSpansReturnSafelyWithoutTouchingMemory) {
   EXPECT_FALSE(pipeline.IsInUnderrun());
 }
 
-TEST(SimpleDspPipelineTest, UnpackAndProcess24BitPackedFullBuffer) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, UnpackAndProcess24BitPackedFullBuffer) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   // 2 stereo frames of 24-bit packed LE:
@@ -292,7 +291,7 @@ TEST(SimpleDspPipelineTest, UnpackAndProcess24BitPackedFullBuffer) {
   EXPECT_FALSE(pipeline.IsInUnderrun());
 
   // Compare against reference unpack + ProcessToQ31 path.
-  SimpleDspPipeline ref_pipeline;
+  DspPipeline ref_pipeline;
   ref_pipeline.Reset();
   std::array<StereoFrame, 2> ref_tile{};
   std::array<SampleQ31, 4> ref_pcm{};
@@ -303,8 +302,8 @@ TEST(SimpleDspPipelineTest, UnpackAndProcess24BitPackedFullBuffer) {
   EXPECT_EQ(out_pcm, ref_pcm);
 }
 
-TEST(SimpleDspPipelineTest, UnpackAndProcess16BitFullBuffer) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, UnpackAndProcess16BitFullBuffer) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   // 2 stereo frames of 16-bit LE:
@@ -321,7 +320,7 @@ TEST(SimpleDspPipelineTest, UnpackAndProcess16BitFullBuffer) {
   EXPECT_EQ(valid, 2U);
   EXPECT_FALSE(pipeline.IsInUnderrun());
 
-  SimpleDspPipeline ref_pipeline;
+  DspPipeline ref_pipeline;
   ref_pipeline.Reset();
   std::array<StereoFrame, 2> ref_tile{};
   std::array<SampleQ31, 4> ref_pcm{};
@@ -332,8 +331,8 @@ TEST(SimpleDspPipelineTest, UnpackAndProcess16BitFullBuffer) {
   EXPECT_EQ(out_pcm, ref_pcm);
 }
 
-TEST(SimpleDspPipelineTest, UnpackAndProcessPartialBufferUnderrunTapers) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, UnpackAndProcessPartialBufferUnderrunTapers) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   // 2 valid 24-bit packed frames into a 10-frame target buffer.
@@ -369,8 +368,8 @@ TEST(SimpleDspPipelineTest, UnpackAndProcessPartialBufferUnderrunTapers) {
   }
 }
 
-TEST(SimpleDspPipelineTest, UnpackAndProcessEmptyAndZeroLengthBounds) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, UnpackAndProcessEmptyAndZeroLengthBounds) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   // Empty raw_pcm outputs silence and marks underrun.
@@ -418,7 +417,7 @@ TEST(SimpleDspPipelineTest, UnpackAndProcessEmptyAndZeroLengthBounds) {
   EXPECT_FALSE(pipeline.IsInUnderrun());
 }
 
-TEST(SimpleDspPipelineTest, DcBlockerCoeffsScaleAcross48kAnd96k) {
+TEST(DspPipelineTest, DcBlockerCoeffsScaleAcross48kAnd96k) {
   const DcBlockerCoeffs c48 = ComputeDcBlockerCoeffs(48'000.0f);
   const DcBlockerCoeffs c96 = ComputeDcBlockerCoeffs(96'000.0f);
 
@@ -450,15 +449,15 @@ TEST(SimpleDspPipelineTest, DcBlockerCoeffsScaleAcross48kAnd96k) {
   EXPECT_FLOAT_EQ(c_nan.alpha, DcBlocker::kAlpha);
 }
 
-TEST(SimpleDspPipelineTest, DefaultDspConfigIsTransparentBypass) {
+TEST(DspPipelineTest, DefaultDspConfigIsTransparentBypass) {
   const DspConfig cfg{};
   EXPECT_FALSE(cfg.eq.enabled);
   EXPECT_FALSE(cfg.crossfeed.enabled);
   EXPECT_FALSE(cfg.soft_clipper.enabled);
 }
 
-TEST(SimpleDspPipelineTest, DoubleBufferedConfigSwapAndSampleRateUpdate) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, DoubleBufferedConfigSwapAndSampleRateUpdate) {
+  DspPipeline pipeline;
   pipeline.Reset();
 
   EXPECT_EQ(pipeline.GetSampleRateHz(), kAudioSampleRate48k);
@@ -516,8 +515,8 @@ TEST(SimpleDspPipelineTest, DoubleBufferedConfigSwapAndSampleRateUpdate) {
   EXPECT_EQ(bypass_pcm[191], 0);
 }
 
-TEST(SimpleDspPipelineTest, ActiveStagesComposeCleanlyWithUnderrunTaper) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, ActiveStagesComposeCleanlyWithUnderrunTaper) {
+  DspPipeline pipeline;
   pipeline.Configure(kAudioSampleRate48k,
                      DspConfig{
                          .crossfeed = MakeBs2bPreset(CrossfeedPreset::kCMoy),
@@ -549,7 +548,7 @@ TEST(SimpleDspPipelineTest, ActiveStagesComposeCleanlyWithUnderrunTaper) {
   }
 }
 
-TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
+TEST(DspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
   constexpr size_t kFrames = 64U;
   std::array<StereoFrame, kFrames> input{};
   for (size_t i = 0U; i < kFrames; ++i) {
@@ -575,7 +574,7 @@ TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
   SoftClipper::ProcessBlock(seq_frames, sc_c);
 
   // Fused pipeline path must match sequential stages within 1e-6f.
-  SimpleDspPipeline fused;
+  DspPipeline fused;
   fused.Configure(kAudioSampleRate48k,
                   DspConfig{.crossfeed = cf_p, .soft_clipper = sc_p});
   fused.Reset();
@@ -593,7 +592,7 @@ TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
   Bs2bCrossfeed cf_stage;
   cf_dc.ProcessBlock(cf_only_seq, dc_c.alpha, dc_c.one_minus_alpha);
   cf_stage.ProcessBlockFinite(cf_only_seq, cf_c);
-  SimpleDspPipeline cf_only;
+  DspPipeline cf_only;
   cf_only.Configure(kAudioSampleRate48k,
                     DspConfig{.crossfeed = cf_p, .soft_clipper = {}});
   cf_only.Reset();
@@ -610,7 +609,7 @@ TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
   DcBlocker sc_dc;
   sc_dc.ProcessBlock(sc_only_seq, dc_c.alpha, dc_c.one_minus_alpha);
   SoftClipper::ProcessBlockFinite(sc_only_seq, sc_c);
-  SimpleDspPipeline sc_only;
+  DspPipeline sc_only;
   sc_only.Configure(kAudioSampleRate48k,
                     DspConfig{.crossfeed = {}, .soft_clipper = sc_p});
   sc_only.Reset();
@@ -623,8 +622,8 @@ TEST(SimpleDspPipelineTest, FusedPathMatchesSequentialAndSingleStageModes) {
   }
 }
 
-TEST(SimpleDspPipelineTest, FullFourStagePipelineWithSvfEq) {
-  SimpleDspPipeline pipeline;
+TEST(DspPipelineTest, FullFourStagePipelineWithSvfEq) {
+  DspPipeline pipeline;
   DspConfig cfg{
       .eq =
           SvfEqParams<kMaxSvfEqBands>{

@@ -49,7 +49,7 @@ Pass `Args: {"files": ["firmware/src/target/stm32h7/sai.cpp", "firmware/inc/clak
 
 - **Prefer subtraction over addition**: Reject proposals that add new boolean flags or state variables to "simplify" control flow.
 - **Zero lock/ISR drift**: Never change NVIC priorities, `ScopedUsbBasepriLock` / `ScopedSaiDmaBasepriLock` ordering, `EnterSleepIfIdle()` `__WFE()` release, or Priority-0 `COMP_IRQHandler` `< 1 us` shutdown.
-- **Zero hot-path regression**: Never bloat or pessimize `CLAK2_HOT_DSP` (`SimpleDspPipeline::ProcessToQ31`) or `CLAK2_ITCMFUNC` (`COMP_IRQHandler`, `DMA1_Stream1_IRQHandler`).
+- **Zero hot-path regression**: Never bloat or pessimize `CLAK2_HOT_DSP` (`DspPipeline::ProcessToQ31`) or `CLAK2_ITCMFUNC` (`COMP_IRQHandler`, `DMA1_Stream1_IRQHandler`).
 
 ---
 

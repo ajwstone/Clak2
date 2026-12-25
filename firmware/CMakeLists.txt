@@ -21,7 +21,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Dependencies.cmake")
 # Hardware-Independent Core Library (portable DSP + USB protocol layers)
 # ---------------------------------------------------------------------------
 set(CLAK2_DSP_SOURCES
-  src/dsp/simple_dsp_pipeline.cpp
+  src/dsp/dsp_pipeline.cpp
 )
 
 set(CLAK2_CORE_SOURCES

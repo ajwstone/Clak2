@@ -1,4 +1,4 @@
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -19,13 +19,13 @@ CLAK2_NOINLINE void ConcealUnderrun(std::span<StereoFrame> frames,
                                     StereoFrame &last_output_frame,
                                     bool &in_underrun) noexcept {
   if (clamped_valid > 0U) {
-    ApplyLinearTaperZeroConcealFromAnchor(
-        frames, clamped_valid, frames[clamped_valid - 1U],
-        SimpleDspPipeline::kUnderrunTaperFrames);
+    ApplyLinearTaperZeroConcealFromAnchor(frames, clamped_valid,
+                                          frames[clamped_valid - 1U],
+                                          DspPipeline::kUnderrunTaperFrames);
   } else if (!in_underrun &&
              (last_output_frame.l != 0.0f || last_output_frame.r != 0.0f)) {
-    ApplyLinearTaperZeroConcealFromAnchor(
-        frames, 0U, last_output_frame, SimpleDspPipeline::kUnderrunTaperFrames);
+    ApplyLinearTaperZeroConcealFromAnchor(frames, 0U, last_output_frame,
+                                          DspPipeline::kUnderrunTaperFrames);
   } else {
     std::ranges::fill(frames, StereoFrame{});
   }
@@ -38,9 +38,9 @@ CLAK2_NOINLINE void ConcealUnderrun(std::span<StereoFrame> frames,
 
 template <bool InputGuaranteedFinite>
 CLAK2_HOT_DSP void
-SimpleDspPipeline::ProcessToQ31Internal(std::span<StereoFrame> frames,
-                                        size_t valid_frames,
-                                        std::span<SampleQ31> out_pcm) noexcept {
+DspPipeline::ProcessToQ31Internal(std::span<StereoFrame> frames,
+                                  size_t valid_frames,
+                                  std::span<SampleQ31> out_pcm) noexcept {
   const size_t target_frames =
       std::min(frames.size(), out_pcm.size() / kAudioChannels);
   if (target_frames == 0U) {
@@ -64,28 +64,40 @@ SimpleDspPipeline::ProcessToQ31Internal(std::span<StereoFrame> frames,
                     target_frames, last_output_frame_, in_underrun_);
   }
 
-  if constexpr (InputGuaranteedFinite) {
-    I2sQ31OutputFormatter::FormatFloatToPcmFinite(
-        frames.subspan(0U, target_frames),
-        out_pcm.subspan(0U, target_frames * kAudioChannels));
+  if (target_frames == kSaiDmaHalfStereoFrames) [[likely]] {
+    const auto fixed_frames =
+        std::span<const StereoFrame, kSaiDmaHalfStereoFrames>{
+            frames.data(), kSaiDmaHalfStereoFrames};
+    const auto fixed_out = std::span<SampleQ31, kSaiDmaHalfSamples>{
+        out_pcm.data(), kSaiDmaHalfSamples};
+    if constexpr (InputGuaranteedFinite) {
+      I2sQ31OutputFormatter::FormatFloatToPcmFinite(fixed_frames, fixed_out);
+    } else {
+      I2sQ31OutputFormatter::FormatFloatToPcm(fixed_frames, fixed_out);
+    }
   } else {
-    I2sQ31OutputFormatter::FormatFloatToPcm(
-        frames.subspan(0U, target_frames),
-        out_pcm.subspan(0U, target_frames * kAudioChannels));
+    if constexpr (InputGuaranteedFinite) {
+      I2sQ31OutputFormatter::FormatFloatToPcmFinite(
+          frames.subspan(0U, target_frames),
+          out_pcm.subspan(0U, target_frames * kAudioChannels));
+    } else {
+      I2sQ31OutputFormatter::FormatFloatToPcm(
+          frames.subspan(0U, target_frames),
+          out_pcm.subspan(0U, target_frames * kAudioChannels));
+    }
   }
 }
 
 CLAK2_HOT_DSP void
-SimpleDspPipeline::ProcessToQ31(std::span<StereoFrame> frames,
-                                size_t valid_frames,
-                                std::span<SampleQ31> out_pcm) noexcept {
+DspPipeline::ProcessToQ31(std::span<StereoFrame> frames, size_t valid_frames,
+                          std::span<SampleQ31> out_pcm) noexcept {
   ProcessToQ31Internal<false>(frames, valid_frames, out_pcm);
 }
 
 // CLAK2_NOINLINE shields this -O3 translation unit from Full LTO inlining into
 // -Os FillHalfBuffer(), which would propagate LLVM optsize and suppress loop
 // unrolling.
-CLAK2_HOT_DSP CLAK2_NOINLINE size_t SimpleDspPipeline::UnpackAndProcessToQ31(
+CLAK2_HOT_DSP CLAK2_NOINLINE size_t DspPipeline::UnpackAndProcessToQ31(
     std::span<const uint8_t> raw_pcm, AudioFormat format,
     std::span<StereoFrame> tile_frames, std::span<SampleQ31> out_pcm) noexcept {
   const size_t target_frames =

@@ -17,7 +17,7 @@ Never rely on LLM memory when verifying STM32H7B0VBT6 registers (`RM0455`), elec
 | :--- | :--- | :--- | :--- |
 | **0 (Highest)** | `kCompFault` | `COMP_IRQHandler` (`COMP1`/`COMP2`, EXTI lines 20/21, ITCM-resident) | Pulls `RAIL_EN` (`PE2`) and `DAC_XSMT` (`PD9`) LOW in `< 1 us` via atomic `BSRR`, disarms comparators, and CAS-latches `PowerState::kRailFault`. Never masked by `BASEPRI`. |
 | **1** | `kUsbOtgHs` | `OTG_HS_IRQHandler` (`PA11`/`PA12` `AF10`) | Explicitly set **before** `tusb_init()`. TinyUSB DWC2 Slave/FIFO ISR; zero float/DSP/SPI. |
-| **2** | `kSaiAudioDma` / `kSaiError` | `DMA1_Stream1_IRQHandler` (`DMAMUX1` req 89) & `SAI2_IRQHandler` | Circular `192` stereo frames (`1536 B`, `96` frames/half: `2.0 ms @ 48 kHz`, `1.0 ms @ 96 kHz`). Processes 4-stage `DspChain` (`SimpleDspPipeline`) + direct `ep_out_ff` reads under `ScopedUsbBasepriLock` (`BASEPRI = 0x10`). Must clear `HT`/`TC`/`TE`/`DME`/`FE`. |
+| **2** | `kSaiAudioDma` / `kSaiError` | `DMA1_Stream1_IRQHandler` (`DMAMUX1` req 89) & `SAI2_IRQHandler` | Circular `192` stereo frames (`1536 B`, `96` frames/half: `2.0 ms @ 48 kHz`, `1.0 ms @ 96 kHz`). Processes 4-stage `DspChain` (`DspPipeline`) + direct `ep_out_ff` reads under `ScopedUsbBasepriLock` (`BASEPRI = 0x10`). Must clear `HT`/`TC`/`TE`/`DME`/`FE`. |
 | **3** | `kDtsThermal` | `DTS_IRQHandler` | Pulls `RAIL_EN = 0` & `DAC_XSMT = 0`, disables DTS IRQs, and CAS-latches `PowerState::kThermalFault`. |
 | **4** | `kSysTick` | `SysTick_Handler` (`1 ms`) | Lock-free `1 ms` monotonic counter. |
 | **5** | `kAdcDma` | `DMA1_Stream0_IRQHandler` (`DMAMUX1` req 9) | Clears `ADC1` DMA flags/errors only; volume taper and bounded `SPI2` writes run strictly in superloop. |

@@ -25,10 +25,14 @@ struct DcBlockerParams {
   operator==(const DcBlockerParams &) const noexcept = default;
 };
 
+/// @brief Default 1st-order DC-blocker pole (~2.3 Hz at 48 kHz) used prior
+/// to `SetSampleRate()`.
+inline constexpr float kDefaultDcBlockerAlpha = 0.9997f;
+
 /// @brief Precomputed single-precision coefficients for DcBlocker.
 struct DcBlockerCoeffs {
-  float alpha{0.9997f};
-  float one_minus_alpha{1.0f - 0.9997f};
+  float alpha{kDefaultDcBlockerAlpha};
+  float one_minus_alpha{1.0f - kDefaultDcBlockerAlpha};
 };
 
 /// @brief First-order DC-blocking high-pass filter (~2 Hz across 48/96 kHz).
@@ -37,7 +41,7 @@ public:
   using Params = DcBlockerParams;
   using Coeffs = DcBlockerCoeffs;
 
-  static constexpr float kAlpha = 0.9997f;
+  static constexpr float kAlpha = kDefaultDcBlockerAlpha;
   static constexpr float kOneMinusAlpha = 1.0f - kAlpha;
   static constexpr float kDefaultCutoffHz = 2.0f;
 
@@ -151,22 +155,23 @@ struct DspConfig {
   operator==(const DspConfig &) const noexcept = default;
 };
 
-/// @brief CLAK2 DSP pipeline: sample-rate-aware DC block, optional BS2B
-/// crossfeed, optional C1 cubic soft-knee clipper, linear-taper underrun
-/// concealment, and Q31 output formatting. 24-bit TPDF dither was removed
-/// ([REQ-DSP-03]) because its -144 dBFS LSB sits ~32 dB below the PCM5122
-/// analog noise floor (112 dB SNR).
-class SimpleDspPipeline {
+/// @brief CLAK2 real-time DSP pipeline: sample-rate-aware ~2 Hz DC block,
+/// 10-band Cytomic/ZDF SVF parametric EQ, optional BS2B/ITD crossfeed,
+/// optional C1 cubic soft-knee clipper, linear-taper underrun concealment, and
+/// Q31 output formatting. 24-bit TPDF dither was removed ([REQ-DSP-03]) because
+/// its -144 dBFS LSB sits ~32 dB below the PCM5122 analog noise floor (112 dB
+/// SNR).
+class DspPipeline {
 public:
   using Chain =
       DspChain<DcBlocker, SvfEq<kMaxSvfEqBands>, Bs2bCrossfeed, SoftClipper>;
   static constexpr size_t kUnderrunTaperFrames = 4U;
 
-  constexpr SimpleDspPipeline() noexcept = default;
-  SimpleDspPipeline(const SimpleDspPipeline &) = delete;
-  SimpleDspPipeline &operator=(const SimpleDspPipeline &) = delete;
-  SimpleDspPipeline(SimpleDspPipeline &&) = delete;
-  SimpleDspPipeline &operator=(SimpleDspPipeline &&) = delete;
+  constexpr DspPipeline() noexcept = default;
+  DspPipeline(const DspPipeline &) = delete;
+  DspPipeline &operator=(const DspPipeline &) = delete;
+  DspPipeline(DspPipeline &&) = delete;
+  DspPipeline &operator=(DspPipeline &&) = delete;
 
   constexpr void Reset() noexcept {
     chain_.Reset();

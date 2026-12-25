@@ -51,6 +51,12 @@ public:
   explicit constexpr TinyUsbAudioSourceDriver(UsbAudioBackendOps ops) noexcept
       : ops_(ops) {}
 
+  TinyUsbAudioSourceDriver(const TinyUsbAudioSourceDriver &) = delete;
+  TinyUsbAudioSourceDriver &
+  operator=(const TinyUsbAudioSourceDriver &) = delete;
+  TinyUsbAudioSourceDriver(TinyUsbAudioSourceDriver &&) = delete;
+  TinyUsbAudioSourceDriver &operator=(TinyUsbAudioSourceDriver &&) = delete;
+
   void SetBackendOps(UsbAudioBackendOps ops) noexcept { ops_ = ops; }
 
   [[nodiscard]] size_t AvailableFrames(size_t bytes_per_frame) const noexcept;

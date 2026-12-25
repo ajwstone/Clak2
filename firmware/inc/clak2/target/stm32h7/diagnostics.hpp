@@ -110,7 +110,6 @@ public:
   IsrCycleTracker &operator=(const IsrCycleTracker &) = delete;
   IsrCycleTracker(IsrCycleTracker &&) = delete;
   IsrCycleTracker &operator=(IsrCycleTracker &&) = delete;
-  ~IsrCycleTracker() = default;
 
   /// @brief Lock-free double-read snapshot pairing DWT->CYCCNT with cumulative
   /// Priority-1 USB cycles so Priority-2 DMA1_Stream1 can subtract preemption

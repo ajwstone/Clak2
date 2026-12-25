@@ -11,7 +11,7 @@
 #include <span>
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/flash_nvm.hpp"

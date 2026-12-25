@@ -8,7 +8,26 @@
 #include "clak2/usb/usb_descriptors.hpp"
 
 #if CLAK2_ARM_TARGET
+#include <array>
+
 #include "tusb.h"
+#endif
+
+static_assert(clak2::usb::kEpOutMaxPacketAlt1 ==
+              ((clak2::kAudioSampleRate96k / 1000U) + 1U) *
+                  clak2::kProfile96kHz24BitPacked.bytes_per_pair);
+static_assert(clak2::usb::kEpOutMaxPacketAlt2 ==
+              ((clak2::kAudioSampleRate48k / 1000U) + 1U) *
+                  clak2::kProfile48kHz16Bit.bytes_per_pair);
+#if CLAK2_ARM_TARGET
+static_assert(CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX == clak2::kAudioChannels);
+static_assert(CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_RX ==
+              clak2::kProfile96kHz24BitPacked.bytes_per_sample);
+static_assert(CFG_TUD_AUDIO_FUNC_1_MAX_SAMPLE_RATE_FS ==
+              clak2::kAudioSampleRate96k);
+static_assert(CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_FS ==
+              clak2::usb::kEpOutMaxPacketAlt1);
+static_assert(CFG_TUD_VENDOR_EPSIZE == clak2::usb::kEpVendorMaxPacket);
 #endif
 
 namespace clak2::usb {
@@ -262,13 +281,14 @@ bool tud_audio_get_req_ep_cb(uint8_t rhport,
       ctrl_sel == AUDIO10_EP_CTRL_SAMPLING_FREQ &&
       p_request->bRequest == AUDIO10_CS_REQ_GET_CUR) {
     const uint32_t rate_hz = clak2::usb::HandleGetSampleRate();
-    uint8_t rate_buf[3] = {
+    std::array<uint8_t, 3> rate_buf = {
         static_cast<uint8_t>(rate_hz & 0xFFU),
         static_cast<uint8_t>((rate_hz >> 8U) & 0xFFU),
         static_cast<uint8_t>((rate_hz >> 16U) & 0xFFU),
     };
     return tud_audio_buffer_and_schedule_control_xfer(
-        rhport, p_request, rate_buf, sizeof(rate_buf));
+        rhport, p_request, rate_buf.data(),
+        static_cast<uint16_t>(rate_buf.size()));
   }
   return false;
 }

@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/uart.hpp"
 #include "clak2/platform.hpp"
@@ -197,7 +197,7 @@ ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
         tenths_db < kMinEqPreampTenthsDb || tenths_db > kMaxEqPreampTenthsDb) {
       return DspCommandAction::kNone;
     }
-    config.eq.preamp_db = static_cast<float>(tenths_db) * 0.1f;
+    config.eq.preamp_db = static_cast<float>(tenths_db) * kInvTenthsDbScale;
     return DspCommandAction::kConfigChanged;
   }
   if (detail::StartsWith2(data, len, 'E', 'B')) {
@@ -225,8 +225,8 @@ ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
     config.eq.bands[static_cast<size_t>(idx)] = dsp::SvfBandParams{
         .type = static_cast<dsp::SvfFilterType>(type),
         .freq_hz = static_cast<float>(freq_hz),
-        .q = static_cast<float>(q_x100) * 0.01f,
-        .gain_db = static_cast<float>(gain_x10) * 0.1f,
+        .q = static_cast<float>(q_x100) * kInvHundredthsQScale,
+        .gain_db = static_cast<float>(gain_x10) * kInvTenthsDbScale,
     };
     return DspCommandAction::kConfigChanged;
   }
@@ -281,10 +281,16 @@ ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
 /// single-byte A/B keys and `:`-prefixed EQ configuration lines.
 class DspCommandProcessor {
 public:
+  constexpr DspCommandProcessor() noexcept = default;
+  DspCommandProcessor(const DspCommandProcessor &) = delete;
+  DspCommandProcessor &operator=(const DspCommandProcessor &) = delete;
+  DspCommandProcessor(DspCommandProcessor &&) = delete;
+  DspCommandProcessor &operator=(DspCommandProcessor &&) = delete;
+
   template <pal::UartRxDriver TUartRx, pal::UartTxDriver TUartTx>
   CLAK2_AXI_COLD void Poll(TUartRx &rx, TUartTx &tx,
-                           dsp::SimpleDspPipeline &dsp) noexcept {
-    dsp::DspConfig cfg = dsp.GetConfig();
+                           dsp::DspPipeline &dsp) noexcept {
+    scratch_cfg_ = dsp.GetConfig();
     bool changed = false;
     bool query = false;
 
@@ -301,11 +307,11 @@ public:
           in_line_ = true;
           line_len_ = 0U;
         } else {
-          action = ApplyDspCommandByte(byte, cfg);
+          action = ApplyDspCommandByte(byte, scratch_cfg_);
         }
       } else if (byte == '\n' || byte == '\r') {
         action = ApplyDspCommandLine(
-            std::string_view{line_buf_.data(), line_len_}, cfg);
+            std::string_view{line_buf_.data(), line_len_}, scratch_cfg_);
         in_line_ = false;
         line_len_ = 0U;
       } else if (line_len_ >= kDspLineBufferBytes) {
@@ -324,18 +330,19 @@ public:
     }
 
     if (changed) {
-      dsp.SetConfig(cfg);
+      dsp.SetConfig(scratch_cfg_);
     }
     if (changed || query) {
-      std::array<uint8_t, 64> buf{};
-      const size_t n = FormatDspAckLine(cfg, buf);
+      const size_t n = FormatDspAckLine(scratch_cfg_, ack_buf_);
       if (n > 0U) {
-        (void)tx.TryEnqueue(std::span<const uint8_t>{buf}.subspan(0U, n));
+        (void)tx.TryEnqueue(std::span<const uint8_t>{ack_buf_}.subspan(0U, n));
       }
     }
   }
 
 private:
+  dsp::DspConfig scratch_cfg_{};
+  std::array<uint8_t, 64> ack_buf_{};
   std::array<char, kDspLineBufferBytes> line_buf_{};
   size_t line_len_{0U};
   bool in_line_{false};

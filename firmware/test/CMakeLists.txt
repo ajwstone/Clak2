@@ -7,7 +7,7 @@ set(CLAK2_TEST_DSP_SOURCES
   dsp/test_dsp_chain.cpp
   dsp/test_fast_math.cpp
   dsp/test_sample_conversion.cpp
-  dsp/test_simple_dsp_pipeline.cpp
+  dsp/test_dsp_pipeline.cpp
   dsp/test_soft_clipper.cpp
   dsp/test_svf_eq.cpp
 )

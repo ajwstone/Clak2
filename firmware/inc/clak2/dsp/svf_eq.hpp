@@ -31,7 +31,7 @@ enum class SvfFilterType : uint8_t {
 struct SvfBandParams {
   SvfFilterType type{SvfFilterType::kBypass};
   float freq_hz{1000.0f};
-  float q{0.70710678f};
+  float q{0.5f * std::numbers::sqrt2_v<float>};
   float gain_db{0.0f};
 
   [[nodiscard]] constexpr bool
@@ -85,10 +85,11 @@ ComputeSvfBandCoeffs(const SvfBandParams &p, float sample_rate_hz) noexcept {
   constexpr float kFallbackFreqHz = 1000.0f;
   constexpr float kMinQ = 0.1f;
   constexpr float kMaxQ = 20.0f;
-  constexpr float kFallbackQ = 0.70710678f;
+  constexpr float kFallbackQ = 0.5f * std::numbers::sqrt2_v<float>;
   constexpr float kMinGainDb = -24.0f;
   constexpr float kMaxGainDb = 24.0f;
   constexpr float kGainSkipEpsilonDb = 1.0e-3f;
+  constexpr float kDbToSqrtGainExponent = 1.0f / 40.0f;
 
   const float max_freq = std::max(kMinFreqHz, kMaxFreqRatio * sample_rate_hz);
   const float freq_hz =
@@ -108,7 +109,7 @@ ComputeSvfBandCoeffs(const SvfBandParams &p, float sample_rate_hz) noexcept {
 
   const float g0 =
       std::tanf(std::numbers::pi_v<float> * freq_hz / sample_rate_hz);
-  const float a = std::powf(10.0f, gain_db * 0.025f);
+  const float a = std::powf(10.0f, gain_db * kDbToSqrtGainExponent);
 
   float g = g0;
   float k = 1.0f / q;
@@ -181,20 +182,26 @@ public:
                                 float sample_rate_hz) noexcept {
     if (!params.enabled || !fast_math::is_finite(sample_rate_hz) ||
         sample_rate_hz <= 0.0f) {
-      out = Coeffs{};
+      out.enabled = false;
+      out.apply_preamp = false;
+      out.preamp_gain = 1.0f;
+      out.active_band_count = 0U;
+      out.active_indices.fill(0U);
+      out.bands.fill(SvfBandCoeffs{});
       return;
     }
 
     constexpr float kMinPreampDb = -24.0f;
     constexpr float kMaxPreampDb = 6.0f;
     constexpr float kPreampSkipEpsilonDb = 1.0e-3f;
+    constexpr float kDbToGainExponent = 1.0f / 20.0f;
 
     const float preamp_db =
         std::clamp(fast_math::sanitize_non_finite(params.preamp_db, 0.0f),
                    kMinPreampDb, kMaxPreampDb);
     const bool apply_preamp = std::fabsf(preamp_db) >= kPreampSkipEpsilonDb;
     const float preamp_gain =
-        apply_preamp ? std::powf(10.0f, preamp_db * 0.05f) : 1.0f;
+        apply_preamp ? std::powf(10.0f, preamp_db * kDbToGainExponent) : 1.0f;
 
     out.enabled = false;
     out.apply_preamp = apply_preamp;

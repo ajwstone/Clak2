@@ -8,8 +8,8 @@
 #include <utility>
 
 #include "clak2/dsp/bs2b_crossfeed.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/fast_math.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 
 /// @file dsp_codec.hpp
@@ -31,6 +31,10 @@ inline constexpr int32_t kMinEqGainTenthsDb = -240;
 inline constexpr int32_t kMaxEqGainTenthsDb = 240;
 inline constexpr int32_t kMinEqPreampTenthsDb = -240;
 inline constexpr int32_t kMaxEqPreampTenthsDb = 60;
+inline constexpr float kTenthsDbScale = 10.0f;
+inline constexpr float kInvTenthsDbScale = 0.1f;
+inline constexpr float kHundredthsQScale = 100.0f;
+inline constexpr float kInvHundredthsQScale = 0.01f;
 inline constexpr uint8_t kMaxCrossfeedPreset =
     static_cast<uint8_t>(std::to_underlying(dsp::CrossfeedPreset::kSpeakerItd));
 inline constexpr uint8_t kCrossfeedCustomCode =
@@ -145,10 +149,11 @@ inline void EncodeEqBandFields(const dsp::SvfBandParams &band,
   out_type = (raw_type <= kMaxSvfFilterType) ? raw_type : 0U;
   WriteLeU16(out_fqg, 0U,
              ClampRoundToU16(band.freq_hz, kMinEqFreqHz, kMaxEqFreqHz));
-  WriteLeU16(out_fqg, 2U,
-             ClampRoundToU16(band.q * 100.0f, kMinEqQx100, kMaxEqQx100));
+  WriteLeU16(
+      out_fqg, 2U,
+      ClampRoundToU16(band.q * kHundredthsQScale, kMinEqQx100, kMaxEqQx100));
   WriteLeI16(out_fqg, 4U,
-             ClampRoundToI16(band.gain_db * 10.0f, kMinEqGainTenthsDb,
+             ClampRoundToI16(band.gain_db * kTenthsDbScale, kMinEqGainTenthsDb,
                              kMaxEqGainTenthsDb));
 }
 
@@ -165,8 +170,8 @@ inline void DecodeEqBandFieldsClamped(uint8_t raw_type,
   band = dsp::SvfBandParams{
       .type = static_cast<dsp::SvfFilterType>(clamped_type),
       .freq_hz = static_cast<float>(freq_hz),
-      .q = static_cast<float>(q_x100) * 0.01f,
-      .gain_db = static_cast<float>(gain_x10) * 0.1f,
+      .q = static_cast<float>(q_x100) * kInvHundredthsQScale,
+      .gain_db = static_cast<float>(gain_x10) * kInvTenthsDbScale,
   };
 }
 
@@ -189,8 +194,8 @@ inline void EncodeGlobals(const dsp::DspConfig &cfg,
   out[2] = cfg.eq.enabled ? 1U : 0U;
   out[3] = 0U;
   WriteLeI16(out, 4U,
-             ClampRoundToI16(cfg.eq.preamp_db * 10.0f, kMinEqPreampTenthsDb,
-                             kMaxEqPreampTenthsDb));
+             ClampRoundToI16(cfg.eq.preamp_db * kTenthsDbScale,
+                             kMinEqPreampTenthsDb, kMaxEqPreampTenthsDb));
 }
 
 inline void DecodeGlobalsClamped(std::span<const uint8_t> in,
@@ -200,7 +205,7 @@ inline void DecodeGlobalsClamped(std::span<const uint8_t> in,
   cfg.eq.enabled = (in[2] != 0U);
   const auto preamp_x10 = std::clamp<int32_t>(
       ReadLeI16(in, 4U), kMinEqPreampTenthsDb, kMaxEqPreampTenthsDb);
-  cfg.eq.preamp_db = static_cast<float>(preamp_x10) * 0.1f;
+  cfg.eq.preamp_db = static_cast<float>(preamp_x10) * kInvTenthsDbScale;
 }
 
 inline void EncodeDspConfig(const dsp::DspConfig &cfg,

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/pal/flash_nvm.hpp"
 #include "clak2/pal/timer.hpp"
 #include "clak2/platform.hpp"
@@ -122,13 +122,12 @@ public:
   /// loss during rotation) and loads the highest-sequence valid preset.
   /// Call ONLY at boot before rails/comparators are armed.
   [[nodiscard]] CLAK2_AXI_COLD bool Load(dsp::DspConfig &out_cfg) noexcept {
-    std::array<SectorScan, pal::kNvmSectorCount> scans{};
     for (uint8_t s = 0U; s < pal::kNvmSectorCount; ++s) {
-      scans[s] = ScanSector(s);
+      ScanSector(s, scratch_scans_[s]);
     }
 
-    const bool s0_valid = scans[0].has_valid;
-    const bool s1_valid = scans[1].has_valid;
+    const bool s0_valid = scratch_scans_[0].has_valid;
+    const bool s1_valid = scratch_scans_[1].has_valid;
 
     if (!s0_valid && !s1_valid) {
       erase_count_ = 0U;
@@ -136,7 +135,7 @@ public:
       has_saved_ = false;
       active_sector_ = 0U;
       next_slot_ = 0U;
-      if (!scans[0].all_virgin) {
+      if (!scratch_scans_[0].all_virgin) {
         if (flash_.EraseSector(0U)) {
           ++erase_count_;
         }
@@ -146,12 +145,13 @@ public:
 
     uint8_t winner = 0U;
     if (s0_valid && s1_valid) {
-      winner = (scans[1].best_seq > scans[0].best_seq) ? 1U : 0U;
+      winner =
+          (scratch_scans_[1].best_seq > scratch_scans_[0].best_seq) ? 1U : 0U;
       const auto loser = static_cast<uint8_t>(winner ^ 1U);
       // Interrupted rotation before old sector erase finished: reclaim loser.
       // Winner record already projects the completed rotation erase count.
-      const uint32_t max_erases =
-          std::max(scans[0].best_erase_count, scans[1].best_erase_count);
+      const uint32_t max_erases = std::max(scratch_scans_[0].best_erase_count,
+                                           scratch_scans_[1].best_erase_count);
       if (flash_.EraseSector(loser)) {
         erase_count_ = max_erases;
       } else {
@@ -159,13 +159,13 @@ public:
       }
     } else {
       winner = s1_valid ? 1U : 0U;
-      erase_count_ = scans[winner].best_erase_count;
+      erase_count_ = scratch_scans_[winner].best_erase_count;
     }
 
     active_sector_ = winner;
-    next_slot_ = scans[winner].next_free_slot;
-    write_count_ = scans[winner].best_seq;
-    saved_wire_ = scans[winner].best_wire;
+    next_slot_ = scratch_scans_[winner].next_free_slot;
+    write_count_ = scratch_scans_[winner].best_seq;
+    saved_wire_ = scratch_scans_[winner].best_wire;
     has_saved_ = true;
 
     dsp_codec::DecodeDspConfigClamped(saved_wire_, out_cfg);
@@ -176,10 +176,9 @@ public:
   /// power-fail-safe 2-sector rotation.
   [[nodiscard]] CLAK2_AXI_COLD NvmSaveResult Save(const dsp::DspConfig &cfg,
                                                   uint32_t now_ms) noexcept {
-    std::array<uint8_t, kDspConfigWireBytes> wire{};
-    dsp_codec::EncodeDspConfig(cfg, wire);
+    dsp_codec::EncodeDspConfig(cfg, scratch_wire_);
 
-    if (has_saved_ && wire == saved_wire_) {
+    if (has_saved_ && scratch_wire_ == saved_wire_) {
       return NvmSaveResult::kNoChange;
     }
     if (has_saved_this_boot_ &&
@@ -192,12 +191,12 @@ public:
 
     if (next_slot_ < kNvmSlotsPerSector) {
       ok = WriteRecordAt(active_sector_, next_slot_, new_seq, erase_count_,
-                         wire);
+                         scratch_wire_);
       // Always advance past the attempted slot so a partial write is never
       // overwritten (violating 9-bit SECDED ECC on STM32H7B0).
       ++next_slot_;
     } else {
-      ok = CompactAndRotate(new_seq, wire);
+      ok = CompactAndRotate(new_seq, scratch_wire_);
     }
 
     if (!ok) {
@@ -205,7 +204,7 @@ public:
     }
 
     write_count_ = new_seq;
-    saved_wire_ = wire;
+    saved_wire_ = scratch_wire_;
     has_saved_ = true;
     has_saved_this_boot_ = true;
     last_save_ms_ = now_ms;
@@ -242,10 +241,9 @@ private:
     std::array<uint8_t, kDspConfigWireBytes> best_wire{};
   };
 
-  [[nodiscard]] CLAK2_AXI_COLD SectorScan
-  ScanSector(uint8_t sector_idx) const noexcept {
-    SectorScan scan{};
-    std::array<uint8_t, kNvmRecordBytes> rec{};
+  CLAK2_AXI_COLD void ScanSector(uint8_t sector_idx,
+                                 SectorScan &scan) noexcept {
+    scan = SectorScan{};
 
     for (size_t slot = 0U; slot < kNvmSlotsPerSector; ++slot) {
       const size_t base_off = slot * kNvmRecordBytes;
@@ -253,7 +251,8 @@ private:
       bool slot_virgin = true;
 
       for (size_t w = 0U; w < kNvmWordsPerRecord; ++w) {
-        std::array<uint8_t, pal::kNvmWordBytes> word{};
+        const auto word = std::span<uint8_t, pal::kNvmWordBytes>{
+            scratch_rec_.data() + (w * pal::kNvmWordBytes), pal::kNvmWordBytes};
         if (!flash_.ReadWord128Safe(
                 sector_idx, base_off + (w * pal::kNvmWordBytes), word)) {
           slot_ok = false;
@@ -263,9 +262,6 @@ private:
         if (!nvm_detail::IsAllErased(word)) {
           slot_virgin = false;
         }
-        std::copy_n(word.begin(), pal::kNvmWordBytes,
-                    rec.begin() +
-                        static_cast<ptrdiff_t>(w * pal::kNvmWordBytes));
       }
 
       if (slot_virgin) {
@@ -281,32 +277,30 @@ private:
 
       uint32_t seq = 0U;
       uint32_t erases = 0U;
-      if (nvm_detail::ValidateRecord(rec, seq, erases) &&
+      if (nvm_detail::ValidateRecord(scratch_rec_, seq, erases) &&
           (!scan.has_valid || seq > scan.best_seq)) {
         scan.has_valid = true;
         scan.best_seq = seq;
         scan.best_erase_count = erases;
-        std::copy_n(rec.begin() + static_cast<ptrdiff_t>(kNvmOffPayload),
+        std::copy_n(scratch_rec_.begin() +
+                        static_cast<ptrdiff_t>(kNvmOffPayload),
                     kDspConfigWireBytes, scan.best_wire.begin());
       }
     }
-    return scan;
   }
 
   [[nodiscard]] CLAK2_AXI_COLD bool
   WriteRecordAt(uint8_t sector_idx, size_t slot_idx, uint32_t seq,
                 uint32_t erases,
                 std::span<const uint8_t, kDspConfigWireBytes> wire) noexcept {
-    std::array<uint8_t, kNvmRecordBytes> rec{};
-    nvm_detail::BuildRecord(rec, seq, erases, wire);
+    nvm_detail::BuildRecord(scratch_rec_, seq, erases, wire);
     const size_t base_off = slot_idx * kNvmRecordBytes;
 
     // Program words 0..7 sequentially so word 7 (CRC-32 + commit_magic) is
     // committed strictly last.
     for (size_t w = 0U; w < kNvmWordsPerRecord; ++w) {
-      std::array<uint8_t, pal::kNvmWordBytes> word{};
-      std::copy_n(rec.begin() + static_cast<ptrdiff_t>(w * pal::kNvmWordBytes),
-                  pal::kNvmWordBytes, word.begin());
+      const auto word = std::span<const uint8_t, pal::kNvmWordBytes>{
+          scratch_rec_.data() + (w * pal::kNvmWordBytes), pal::kNvmWordBytes};
       if (!flash_.ProgramWord128(sector_idx,
                                  base_off + (w * pal::kNvmWordBytes), word)) {
         return false;
@@ -345,6 +339,10 @@ private:
 
   TFlash &flash_;
   std::array<uint8_t, kDspConfigWireBytes> saved_wire_{};
+  // Superloop-only reusable scratch buffers (keeps PresetNvmStore stack small).
+  std::array<uint8_t, kNvmRecordBytes> scratch_rec_{};
+  std::array<uint8_t, kDspConfigWireBytes> scratch_wire_{};
+  std::array<SectorScan, pal::kNvmSectorCount> scratch_scans_{};
   uint32_t write_count_{0U};
   uint32_t erase_count_{0U};
   uint32_t last_save_ms_{0U};

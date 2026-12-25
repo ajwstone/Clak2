@@ -14,9 +14,9 @@
 #include "clak2/dsp/audio_tile.hpp"
 #include "clak2/dsp/bs2b_crossfeed.hpp"
 #include "clak2/dsp/dsp_chain.hpp"
+#include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/sample_conversion.hpp"
-#include "clak2/dsp/simple_dsp_pipeline.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/adc.hpp"
@@ -90,7 +90,7 @@ TEST(HeaderComplianceTest, AllFirmwareHeadersCompileCleanly) {
   EXPECT_EQ(clak2::pwr::ComputeStatusLedBrightness(
                 clak2::PowerState::kSystemReady, false, false, 0U),
             clak2::pwr::kLedReady);
-  EXPECT_EQ(clak2::dsp::SimpleDspPipeline::kUnderrunTaperFrames, 4U);
+  EXPECT_EQ(clak2::dsp::DspPipeline::kUnderrunTaperFrames, 4U);
   EXPECT_TRUE(clak2::dsp::MakeBs2bPreset(clak2::dsp::CrossfeedPreset::kDefault)
                   .enabled);
   EXPECT_FALSE(

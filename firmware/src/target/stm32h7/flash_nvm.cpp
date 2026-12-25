@@ -101,6 +101,30 @@ CLAK2_AXI_COLD void LockFlashBank1() noexcept {
   DataSyncBarrier();
 }
 
+template <typename OpFn>
+CLAK2_AXI_COLD bool ExecuteBank1FlashOp(uint32_t cr1_clear_mask,
+                                        OpFn &&op) noexcept {
+  if (!WaitFlashNotQueued()) {
+    return false;
+  }
+
+  // Clear PGSERR/INCERR before modifying Bank 1; latched errors block ops.
+  ClearFlashFlags(kFlashClearAllMask);
+  if (!UnlockFlashBank1()) {
+    return false;
+  }
+
+  op();
+
+  const bool finished = WaitFlashNotQueued();
+  const uint32_t sr = FLASH->SR1;
+  FLASH->CR1 = FLASH->CR1 & ~cr1_clear_mask;
+  ClearFlashFlags(kFlashClearAllMask);
+  LockFlashBank1();
+
+  return finished && ((sr & kFlashErrorMask) == 0U);
+}
+
 } // namespace
 
 CLAK2_AXI_COLD bool Stm32H7FlashNvm::ReadWord128Safe(
@@ -149,34 +173,6 @@ CLAK2_AXI_COLD bool Stm32H7FlashNvm::ReadWord128Safe(
   }
   return true;
 }
-
-namespace {
-
-template <typename OpFn>
-CLAK2_AXI_COLD bool ExecuteBank1FlashOp(uint32_t cr1_clear_mask,
-                                        OpFn &&op) noexcept {
-  if (!WaitFlashNotQueued()) {
-    return false;
-  }
-
-  // Clear PGSERR/INCERR before modifying Bank 1; latched errors block ops.
-  ClearFlashFlags(kFlashClearAllMask);
-  if (!UnlockFlashBank1()) {
-    return false;
-  }
-
-  op();
-
-  const bool finished = WaitFlashNotQueued();
-  const uint32_t sr = FLASH->SR1;
-  FLASH->CR1 = FLASH->CR1 & ~cr1_clear_mask;
-  ClearFlashFlags(kFlashClearAllMask);
-  LockFlashBank1();
-
-  return finished && ((sr & kFlashErrorMask) == 0U);
-}
-
-} // namespace
 
 CLAK2_AXI_COLD bool Stm32H7FlashNvm::ProgramWord128(
     uint8_t sector_idx, size_t byte_offset,
