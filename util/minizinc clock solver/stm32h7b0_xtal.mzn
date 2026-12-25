@@ -18,7 +18,7 @@ constraint (clock / m) * n_with_fraction(n, frac) >= 128;
 constraint (clock / m) * n_with_fraction(n, frac) <= 560;
 constraint pll_out(clock,m,n,frac,p) < 80;
 constraint pll_out(clock,m,n,frac,p) in { 24.576,
-                                          49.152,98.304 };
+                                          49.152, 98.304 };
 
 
 solve maximize ((clock / m) * n_with_fraction(n, frac));
