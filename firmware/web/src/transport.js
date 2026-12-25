@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Serialized WebUSB Vendor Bulk transport and high-level CLAK2 RPC client.
  */
@@ -6,6 +7,7 @@ import {
   DSP_CONFIG_BYTES,
   INFO_PAYLOAD_BYTES,
   OPCODE,
+  PROTO_VER,
   USB_EP_IN,
   USB_EP_OUT,
   USB_ITF_VENDOR,
@@ -194,8 +196,14 @@ export class Clak2Transport {
           rxBuf = mergeBytes(rxBuf, chunk);
 
           while (rxBuf.length > 0) {
-            const { frame, remaining } = tryExtractFrame(rxBuf);
+            const { frame, remaining, versionMismatch } = tryExtractFrame(rxBuf);
             rxBuf = remaining;
+            if (versionMismatch !== null) {
+              this.rxResidual = rxBuf;
+              throw new Error(
+                `Protocol version mismatch: device speaks v${versionMismatch}, studio expects v${PROTO_VER}.`,
+              );
+            }
             if (!frame) break;
             if (frame.opcode === opcode && frame.seq === seq) {
               this.rxResidual = rxBuf;

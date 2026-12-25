@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Browser localStorage profile library with JSON export/import and sanitization.
  */

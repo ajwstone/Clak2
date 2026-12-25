@@ -9,6 +9,7 @@ import {
   USB_PID,
   USB_VID,
   buildFrame,
+  computeCrc32,
   encodeDspConfig,
   encodeGlobals,
   encodeSetEqBand,
@@ -288,6 +289,19 @@ describe("Clak2Transport", () => {
     assert.equal((await statusTransport.setGlobal(makeDefaultConfig())).status, STATUS.BAD_LEN);
     assert.equal((await statusTransport.resetDsp()).status, STATUS.BAD_LEN);
     assert.equal((await statusTransport.nvmSave()).status, STATUS.BAD_LEN);
+
+    // CRC-valid unexpected protocol version rejects immediately
+    statusDevice.transferOut = async (_ep, data) => {
+      const { frame } = tryExtractFrame(new Uint8Array(data));
+      const v2 = buildFrame(frame.opcode, frame.seq, new Uint8Array(0));
+      v2[2] = 2;
+      const crc = computeCrc32(v2, v2.length - 4);
+      new DataView(v2.buffer).setUint32(v2.length - 4, crc, true);
+      statusDevice.inChunks.push(v2);
+      return { status: "ok", bytesWritten: data.byteLength };
+    };
+    await assert.rejects(() => statusTransport.getInfo(), /Protocol version mismatch: device speaks v2/);
+
     await statusTransport.disconnect();
   });
 });

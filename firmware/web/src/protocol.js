@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * CLAK2 WebUSB DSP wire protocol constants, IEEE 802.3 CRC-32, framing,
  * sanitization, and binary codecs.
@@ -5,6 +6,73 @@
  * Mirrors:
  *   - firmware/inc/clak2/svc/dsp_codec.hpp
  *   - firmware/inc/clak2/svc/webusb_protocol.hpp
+ */
+
+/**
+ * @typedef {object} EqBand
+ * @property {number} type
+ * @property {number} freqHz
+ * @property {number} q
+ * @property {number} gainDb
+ */
+
+/**
+ * @typedef {object} GlobalsConfig
+ * @property {number} crossfeed
+ * @property {boolean} softClipper
+ * @property {boolean} eqEnabled
+ * @property {number} preampDb
+ */
+
+/**
+ * @typedef {object} DspConfig
+ * @property {number} crossfeed
+ * @property {boolean} softClipper
+ * @property {boolean} eqEnabled
+ * @property {number} preampDb
+ * @property {EqBand[]} bands
+ */
+
+/**
+ * @typedef {object} DeviceInfo
+ * @property {number} protoVer
+ * @property {number} maxBands
+ * @property {number} flags
+ * @property {number} fwMajor
+ * @property {number} fwMinor
+ * @property {number} fwPatch
+ * @property {number} sampleRateHz
+ * @property {boolean} streaming
+ * @property {number} volReg
+ * @property {number} powerState
+ * @property {number} dmaCycles
+ * @property {number} isrCycles
+ * @property {number} usbCycles
+ * @property {number} stackUsedBytes
+ * @property {number} underruns
+ * @property {number} nvmWrites
+ * @property {number} nvmErases
+ */
+
+/**
+ * @typedef {object} NvmSaveResponse
+ * @property {number} status
+ * @property {number | null} writes
+ * @property {number | null} erases
+ */
+
+/**
+ * @typedef {object} WireFrame
+ * @property {number} opcode
+ * @property {number} seq
+ * @property {Uint8Array} payload
+ */
+
+/**
+ * @typedef {object} ExtractResult
+ * @property {WireFrame | null} frame
+ * @property {Uint8Array} remaining
+ * @property {number | null} versionMismatch
  */
 
 export const USB_VID = 0xcafe;
@@ -120,6 +188,12 @@ const CRC32_TABLE = (() => {
   return tbl;
 })();
 
+/**
+ * @param {number} value
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {number}
+ */
 export function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
@@ -128,6 +202,10 @@ export function clamp(value, lo, hi) {
  * Parses `value` to a finite number, falling back ONLY for missing/non-finite
  * values (null, undefined, "", whitespace, NaN, ±Infinity). Unlike `Number(v) || fallback`,
  * numeric `0` and `"0"` are preserved so callers can clamp them explicitly.
+ *
+ * @param {unknown} value
+ * @param {number} fallback
+ * @returns {number}
  */
 export function finiteOr(value, fallback) {
   if (value === null || value === undefined || value === "") {
@@ -148,6 +226,7 @@ export function computeCrc32(bytes, len = bytes.length) {
   return (~crc) >>> 0;
 }
 
+/** @returns {EqBand} */
 export function makeDefaultBand() {
   return {
     type: 0,
@@ -157,6 +236,7 @@ export function makeDefaultBand() {
   };
 }
 
+/** @returns {DspConfig} */
 export function makeDefaultConfig() {
   return {
     crossfeed: 0,
@@ -167,8 +247,12 @@ export function makeDefaultConfig() {
   };
 }
 
+/**
+ * @param {unknown} band
+ * @returns {EqBand}
+ */
 export function sanitizeBand(band) {
-  const src = band && typeof band === "object" ? band : {};
+  const src = /** @type {Record<string, unknown>} */ (band && typeof band === "object" ? band : {});
   return {
     type: clamp(Math.round(finiteOr(src.type, 0)), 0, BOUNDS.maxFilterType),
     freqHz: clamp(Math.round(finiteOr(src.freqHz, 1000)), BOUNDS.freqMin, BOUNDS.freqMax),
@@ -177,8 +261,12 @@ export function sanitizeBand(band) {
   };
 }
 
+/**
+ * @param {unknown} cfg
+ * @returns {DspConfig}
+ */
 export function sanitizeConfig(cfg) {
-  const src = cfg && typeof cfg === "object" ? cfg : {};
+  const src = /** @type {Record<string, unknown>} */ (cfg && typeof cfg === "object" ? cfg : {});
   const srcBands = Array.isArray(src.bands) ? src.bands : [];
   return {
     crossfeed: clamp(Math.round(finiteOr(src.crossfeed, 0)), 0, BOUNDS.maxCrossfeed),
@@ -193,6 +281,10 @@ export function sanitizeConfig(cfg) {
   };
 }
 
+/**
+ * @param {DspConfig} cfg
+ * @returns {DspConfig}
+ */
 export function cloneConfig(cfg) {
   return sanitizeConfig(cfg);
 }
@@ -401,6 +493,10 @@ export function buildFrame(opcode, seq, payload = new Uint8Array(0)) {
 /**
  * Single-pass offset scanner that extracts the next valid CLAK2 frame from `rxBuf`.
  * Keeps trailing bytes when an incomplete frame or lone MAGIC_0 byte is present.
+ * Surfaces `versionMismatch` when a CRC-valid frame arrives with an unexpected `PROTO_VER`.
+ *
+ * @param {Uint8Array} rxBuf
+ * @returns {ExtractResult}
  */
 export function tryExtractFrame(rxBuf) {
   const len = rxBuf.length;
@@ -413,26 +509,33 @@ export function tryExtractFrame(rxBuf) {
     }
     const avail = len - start;
     if (avail < HEADER_BYTES) {
-      return { frame: null, remaining: rxBuf.slice(start) };
+      return { frame: null, remaining: rxBuf.slice(start), versionMismatch: null };
     }
-    const ver = rxBuf[start + 2];
-    const opcode = rxBuf[start + 3];
+    const ver = rxBuf[start + 2] ?? 0;
+    const opcode = rxBuf[start + 3] ?? 0;
     const view = new DataView(rxBuf.buffer, rxBuf.byteOffset + start, avail);
     const seq = view.getUint16(4, true);
     const payloadLen = view.getUint16(6, true);
-    if (ver !== PROTO_VER || payloadLen > MAX_PAYLOAD_BYTES) {
+    if (payloadLen > MAX_PAYLOAD_BYTES) {
       start += 1;
       continue;
     }
     const total = HEADER_BYTES + payloadLen + CRC_BYTES;
     if (avail < total) {
-      return { frame: null, remaining: rxBuf.slice(start) };
+      if (ver !== PROTO_VER) {
+        start += 1;
+        continue;
+      }
+      return { frame: null, remaining: rxBuf.slice(start), versionMismatch: null };
     }
     const expectedCrc = computeCrc32(rxBuf.subarray(start, start + HEADER_BYTES + payloadLen));
     const actualCrc = view.getUint32(HEADER_BYTES + payloadLen, true);
     if (expectedCrc !== actualCrc) {
       start += 1;
       continue;
+    }
+    if (ver !== PROTO_VER) {
+      return { frame: null, remaining: rxBuf.slice(start + total), versionMismatch: ver };
     }
     return {
       frame: {
@@ -441,11 +544,12 @@ export function tryExtractFrame(rxBuf) {
         payload: rxBuf.slice(start + HEADER_BYTES, start + HEADER_BYTES + payloadLen),
       },
       remaining: rxBuf.slice(start + total),
+      versionMismatch: null,
     };
   }
 
   const remaining = len > 0 && rxBuf[len - 1] === MAGIC_0 ? rxBuf.slice(len - 1) : new Uint8Array(0);
-  return { frame: null, remaining };
+  return { frame: null, remaining, versionMismatch: null };
 }
 
 export function computeBudgetCycles(sampleRateHz) {

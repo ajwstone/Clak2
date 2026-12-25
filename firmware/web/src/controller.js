@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * DOM-free application state & WebUSB workflow coordinator for CLAK2 Studio.
  */
@@ -7,6 +8,7 @@ import {
   INFO_FLAGS,
   NUM_BANDS,
   NVM_COOLDOWN_MS,
+  PROTO_VER,
   STATUS,
   cloneConfig,
   computeBudgetCycles,
@@ -202,6 +204,16 @@ export class AppController {
     if (!this.connected) return false;
     try {
       const info = await this.transport.getInfo();
+      if (info.protoVer !== PROTO_VER) {
+        throw new Error(
+          `Unsupported firmware protocol v${info.protoVer} (studio expects v${PROTO_VER}).`,
+        );
+      }
+      if (info.maxBands !== NUM_BANDS) {
+        throw new Error(
+          `Unsupported EQ band count ${info.maxBands} (studio expects ${NUM_BANDS}).`,
+        );
+      }
       this.info = info;
       this.hasNvm = Boolean(info.flags & INFO_FLAGS.HAS_NVM);
       if (info.sampleRateHz > 0) {
@@ -238,6 +250,16 @@ export class AppController {
       this.statusLabel = `Connected · ${this.transport.getDeviceName()}`;
 
       const info = await this.transport.getInfo();
+      if (info.protoVer !== PROTO_VER) {
+        throw new Error(
+          `Unsupported firmware protocol v${info.protoVer} (studio expects v${PROTO_VER}).`,
+        );
+      }
+      if (info.maxBands !== NUM_BANDS) {
+        throw new Error(
+          `Unsupported EQ band count ${info.maxBands} (studio expects ${NUM_BANDS}).`,
+        );
+      }
       this.info = info;
       this.hasNvm = Boolean(info.flags & INFO_FLAGS.HAS_NVM);
       if (info.sampleRateHz > 0) {
@@ -374,7 +396,9 @@ export class AppController {
   }
 
   async pushBandNow(bandIdx) {
-    if (!this.connected) return false;
+    if (!this.connected || !Number.isInteger(bandIdx) || bandIdx < 0 || bandIdx >= NUM_BANDS) {
+      return false;
+    }
     try {
       const res = await this.transport.setEqBand(bandIdx, this.config.bands[bandIdx]);
       if (res.status !== STATUS.OK) {

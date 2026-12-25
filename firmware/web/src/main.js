@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Thin DOM bootstrap connecting CLAK2 WebUSB Studio UI to AppController and BodePlot.
  */
@@ -13,53 +14,75 @@ import {
   FILTER_TYPES,
   NUM_BANDS,
   clamp,
+  finiteOr,
 } from "./protocol.js";
 import { Clak2Transport } from "./transport.js";
 
-const $ = (id) => document.getElementById(id);
+/**
+ * @param {string} id
+ * @returns {HTMLElement}
+ */
+function requireEl(id) {
+  const node = document.getElementById(id);
+  if (!node) {
+    throw new Error(`Missing required DOM element: #${id}`);
+  }
+  return node;
+}
+
+/** @param {string} id */
+const requireInput = (id) => /** @type {HTMLInputElement} */ (requireEl(id));
+/** @param {string} id */
+const requireSelect = (id) => /** @type {HTMLSelectElement} */ (requireEl(id));
+/** @param {string} id */
+const requireButton = (id) => /** @type {HTMLButtonElement} */ (requireEl(id));
+/** @param {string} id */
+const requireCanvas = (id) => /** @type {HTMLCanvasElement} */ (requireEl(id));
+/** @param {string} id */
+const requireTextArea = (id) => /** @type {HTMLTextAreaElement} */ (requireEl(id));
 
 const el = {
-  statusPill: $("statusPill"),
-  statusText: $("statusText"),
-  btnConnect: $("btnConnect"),
-  btnDisconnect: $("btnDisconnect"),
-  telRate: $("telRate"),
-  telStream: $("telStream"),
-  telVol: $("telVol"),
-  telVolReg: $("telVolReg"),
-  telCpu: $("telCpu"),
-  telCycles: $("telCycles"),
-  telIsr: $("telIsr"),
-  telUsb: $("telUsb"),
-  telStack: $("telStack"),
-  telUnderruns: $("telUnderruns"),
-  telPower: $("telPower"),
-  telNvm: $("telNvm"),
-  telFw: $("telFw"),
-  selCrossfeed: $("selCrossfeed"),
-  chkClipper: $("chkClipper"),
-  chkEqEnable: $("chkEqEnable"),
-  rngPreamp: $("rngPreamp"),
-  numPreamp: $("numPreamp"),
-  btnResetDsp: $("btnResetDsp"),
-  dirtyBadge: $("dirtyBadge"),
-  btnSaveDac: $("btnSaveDac"),
-  bodeCanvas: $("bodeCanvas"),
-  bodeReadout: $("bodeReadout"),
-  eqTableBody: $("eqTableBody"),
-  autoeqText: $("autoeqText"),
-  btnImportAutoEq: $("btnImportAutoEq"),
-  btnExportAutoEq: $("btnExportAutoEq"),
-  btnLoadFileAutoEq: $("btnLoadFileAutoEq"),
-  btnDownloadAutoEq: $("btnDownloadAutoEq"),
-  fileAutoEq: $("fileAutoEq"),
-  inpProfileName: $("inpProfileName"),
-  btnSaveProfile: $("btnSaveProfile"),
-  btnExportProfiles: $("btnExportProfiles"),
-  btnImportProfiles: $("btnImportProfiles"),
-  fileProfiles: $("fileProfiles"),
-  profileList: $("profileList"),
-  toastWrap: $("toastWrap"),
+  statusPill: requireEl("statusPill"),
+  statusText: requireEl("statusText"),
+  btnConnect: requireButton("btnConnect"),
+  btnDisconnect: requireButton("btnDisconnect"),
+  telRate: requireEl("telRate"),
+  telStream: requireEl("telStream"),
+  telVol: requireEl("telVol"),
+  telVolReg: requireEl("telVolReg"),
+  telCpu: requireEl("telCpu"),
+  telCycles: requireEl("telCycles"),
+  telIsr: requireEl("telIsr"),
+  telUsb: requireEl("telUsb"),
+  telStack: requireEl("telStack"),
+  telUnderruns: requireEl("telUnderruns"),
+  telPower: requireEl("telPower"),
+  telNvm: requireEl("telNvm"),
+  telFw: requireEl("telFw"),
+  selCrossfeed: requireSelect("selCrossfeed"),
+  chkClipper: requireInput("chkClipper"),
+  chkEqEnable: requireInput("chkEqEnable"),
+  rngPreamp: requireInput("rngPreamp"),
+  numPreamp: requireInput("numPreamp"),
+  btnResetDsp: requireButton("btnResetDsp"),
+  dirtyBadge: requireEl("dirtyBadge"),
+  btnSaveDac: requireButton("btnSaveDac"),
+  bodeCanvas: requireCanvas("bodeCanvas"),
+  bodeReadout: requireEl("bodeReadout"),
+  eqTableBody: requireEl("eqTableBody"),
+  autoeqText: requireTextArea("autoeqText"),
+  btnImportAutoEq: requireButton("btnImportAutoEq"),
+  btnExportAutoEq: requireButton("btnExportAutoEq"),
+  btnLoadFileAutoEq: requireButton("btnLoadFileAutoEq"),
+  btnDownloadAutoEq: requireButton("btnDownloadAutoEq"),
+  fileAutoEq: requireInput("fileAutoEq"),
+  inpProfileName: requireInput("inpProfileName"),
+  btnSaveProfile: requireButton("btnSaveProfile"),
+  btnExportProfiles: requireButton("btnExportProfiles"),
+  btnImportProfiles: requireButton("btnImportProfiles"),
+  fileProfiles: requireInput("fileProfiles"),
+  profileList: requireEl("profileList"),
+  toastWrap: requireEl("toastWrap"),
 };
 
 function showToast(msg, kind = "info", durationMs = 3600) {
@@ -81,7 +104,7 @@ function downloadTextFile(filename, content, mimeType = "text/plain;charset=utf-
 }
 
 function buildCrossfeedOptions() {
-  el.selCrossfeed.innerHTML = "";
+  el.selCrossfeed.replaceChildren();
   for (const preset of CROSSFEED_PRESETS) {
     const opt = document.createElement("option");
     opt.value = String(preset.id);
@@ -90,10 +113,11 @@ function buildCrossfeedOptions() {
   }
 }
 
+/** @type {Array<{tr: HTMLTableRowElement, selType: HTMLSelectElement, numFreq: HTMLInputElement, numQ: HTMLInputElement, rngGain: HTMLInputElement, numGain: HTMLInputElement}>} */
 const bandRows = [];
 
 function buildEqTable(controller) {
-  el.eqTableBody.innerHTML = "";
+  el.eqTableBody.replaceChildren();
   bandRows.length = 0;
 
   for (let i = 0; i < NUM_BANDS; i += 1) {
@@ -163,23 +187,27 @@ function buildEqTable(controller) {
     });
 
     numFreq.addEventListener("input", () => {
-      const val = Number(numFreq.value);
+      const val = finiteOr(numFreq.value, NaN);
       if (Number.isFinite(val)) {
         controller.updateBand(i, { freqHz: clamp(Math.round(val), BOUNDS.freqMin, BOUNDS.freqMax) });
       }
     });
     numFreq.addEventListener("change", () => {
-      controller.updateBand(i, { freqHz: Number(numFreq.value) }, { immediate: true });
+      const fallback = controller.config.bands[i]?.freqHz ?? 1000;
+      const val = finiteOr(numFreq.value, fallback);
+      controller.updateBand(i, { freqHz: val }, { immediate: true });
     });
 
     numQ.addEventListener("input", () => {
-      const val = Number(numQ.value);
+      const val = finiteOr(numQ.value, NaN);
       if (Number.isFinite(val)) {
         controller.updateBand(i, { q: clamp(Math.round(val * 100) / 100, BOUNDS.qMin, BOUNDS.qMax) });
       }
     });
     numQ.addEventListener("change", () => {
-      controller.updateBand(i, { q: Number(numQ.value) }, { immediate: true });
+      const fallback = controller.config.bands[i]?.q ?? 0.71;
+      const val = finiteOr(numQ.value, fallback);
+      controller.updateBand(i, { q: val }, { immediate: true });
     });
 
     rngGain.addEventListener("input", () => {
@@ -190,7 +218,7 @@ function buildEqTable(controller) {
     });
 
     numGain.addEventListener("input", () => {
-      const val = Number(numGain.value);
+      const val = finiteOr(numGain.value, NaN);
       if (Number.isFinite(val)) {
         controller.updateBand(
           i,
@@ -199,7 +227,9 @@ function buildEqTable(controller) {
       }
     });
     numGain.addEventListener("change", () => {
-      controller.updateBand(i, { gainDb: Number(numGain.value) }, { immediate: true });
+      const fallback = controller.config.bands[i]?.gainDb ?? 0.0;
+      const val = finiteOr(numGain.value, fallback);
+      controller.updateBand(i, { gainDb: val }, { immediate: true });
     });
   }
 }
@@ -211,7 +241,7 @@ function setValueIfUnfocused(input, value) {
 }
 
 function renderProfiles(profiles, controller) {
-  el.profileList.innerHTML = "";
+  el.profileList.replaceChildren();
   if (profiles.length === 0) {
     const empty = document.createElement("div");
     empty.className = "profile-empty";
@@ -232,7 +262,7 @@ function renderProfiles(profiles, controller) {
     const activeBands = (prof.config?.bands || []).filter((b) => b.type !== 0).length;
     const subEl = document.createElement("div");
     subEl.className = "profile-sub";
-    subEl.textContent = `${activeBands} bands · Pre ${Number(prof.config?.preampDb || 0).toFixed(1)} dB · CF ${prof.config?.crossfeed ?? 0}`;
+    subEl.textContent = `${activeBands} bands · Pre ${Number(prof.config?.preampDb ?? 0).toFixed(1)} dB · CF ${prof.config?.crossfeed ?? 0}`;
     meta.appendChild(nameEl);
     meta.appendChild(subEl);
 
@@ -394,13 +424,14 @@ el.rngPreamp.addEventListener("change", () => {
   controller.updateGlobals({ preampDb: Number(el.rngPreamp.value) }, { immediate: true });
 });
 el.numPreamp.addEventListener("input", () => {
-  const val = Number(el.numPreamp.value);
+  const val = finiteOr(el.numPreamp.value, NaN);
   if (Number.isFinite(val)) {
     controller.updateGlobals({ preampDb: val });
   }
 });
 el.numPreamp.addEventListener("change", () => {
-  controller.updateGlobals({ preampDb: Number(el.numPreamp.value) }, { immediate: true });
+  const val = finiteOr(el.numPreamp.value, controller.config.preampDb);
+  controller.updateGlobals({ preampDb: val }, { immediate: true });
 });
 
 el.btnResetDsp.addEventListener("click", () => {
@@ -419,11 +450,16 @@ el.btnExportAutoEq.addEventListener("click", () => {
 });
 el.btnLoadFileAutoEq.addEventListener("click", () => el.fileAutoEq.click());
 el.fileAutoEq.addEventListener("change", async () => {
-  const file = el.fileAutoEq.files && el.fileAutoEq.files[0];
+  const file = el.fileAutoEq.files?.[0];
   if (!file) return;
-  el.autoeqText.value = await file.text();
-  el.fileAutoEq.value = "";
-  showToast(`Loaded "${file.name}". Click Import & Push to apply.`, "info");
+  try {
+    el.autoeqText.value = await file.text();
+    showToast(`Loaded "${file.name}". Click Import & Push to apply.`, "info");
+  } catch (err) {
+    showToast(`Failed to read file: ${err instanceof Error ? err.message : String(err)}`, "err");
+  } finally {
+    el.fileAutoEq.value = "";
+  }
 });
 el.btnDownloadAutoEq.addEventListener("click", () => {
   const text = exportAutoEqText(controller.config);
@@ -440,11 +476,16 @@ el.btnExportProfiles.addEventListener("click", () => {
 });
 el.btnImportProfiles.addEventListener("click", () => el.fileProfiles.click());
 el.fileProfiles.addEventListener("change", async () => {
-  const file = el.fileProfiles.files && el.fileProfiles.files[0];
+  const file = el.fileProfiles.files?.[0];
   if (!file) return;
-  const text = await file.text();
-  el.fileProfiles.value = "";
-  controller.importProfilesJson(text);
+  try {
+    const text = await file.text();
+    controller.importProfilesJson(text);
+  } catch (err) {
+    showToast(`Failed to read file: ${err instanceof Error ? err.message : String(err)}`, "err");
+  } finally {
+    el.fileProfiles.value = "";
+  }
 });
 
 void controller.tryAutoReconnect();

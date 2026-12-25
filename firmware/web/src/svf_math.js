@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Exact analytical Cytomic / ZDF State Variable Filter (SVF) magnitude math.
  * Mirrors firmware/inc/clak2/dsp/svf_eq.hpp trapezoidal recurrence.
@@ -126,7 +127,7 @@ export function evalCascadeDbAtFreq(config, fs, freqHz, precomputedCoeffs = null
     return 0.0;
   }
   const coeffs = precomputedCoeffs || config.bands.map((b) => computeSvfBandCoeffs(b, fs));
-  let total = config.preampDb || 0.0;
+  let total = Number.isFinite(config.preampDb) ? config.preampDb : 0.0;
   for (let i = 0; i < coeffs.length; i += 1) {
     total += evalBandDbAtFreq(coeffs[i], freqHz, fs);
   }

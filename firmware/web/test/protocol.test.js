@@ -294,7 +294,20 @@ describe("framing and resynchronization", () => {
 
     const lone = tryExtractFrame(new Uint8Array([0x11, 0x22, 0x43]));
     assert.equal(lone.frame, null);
+    assert.equal(lone.versionMismatch, null);
     assert.deepEqual(Array.from(lone.remaining), [0x43]);
+  });
+
+  it("surfaces versionMismatch for a CRC-valid frame with unexpected PROTO_VER", () => {
+    const v2 = buildFrame(OPCODE.GET_INFO, 7);
+    v2[2] = 2;
+    const crc = computeCrc32(v2, v2.length - 4);
+    new DataView(v2.buffer).setUint32(v2.length - 4, crc, true);
+
+    const res = tryExtractFrame(v2);
+    assert.equal(res.frame, null);
+    assert.equal(res.versionMismatch, 2);
+    assert.equal(res.remaining.length, 0);
   });
 });
 

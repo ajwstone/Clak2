@@ -463,4 +463,30 @@ describe("AppController", () => {
 
     ctrl.dispose();
   });
+
+  it("rejects and disconnects on unsupported protoVer or maxBands", async () => {
+    const clock = makeFakeClock();
+    const transport = new MockTransport();
+    const toasts = [];
+    const ctrl = new AppController({
+      transport,
+      profiles: new ProfileStore({ storage: makeMemoryStorage() }),
+      timers: clock.timers,
+      now: clock.now,
+      onToast: (msg, kind) => toasts.push({ msg, kind }),
+    });
+
+    transport.info = { ...transport.info, protoVer: 9 };
+    assert.equal(await ctrl.connect(), false);
+    assert.equal(ctrl.connected, false);
+    assert.ok(toasts.some((t) => /protocol v9/i.test(t.msg)));
+
+    toasts.length = 0;
+    transport.info = { ...transport.info, protoVer: 1, maxBands: 12 };
+    assert.equal(await ctrl.connect(), false);
+    assert.equal(ctrl.connected, false);
+    assert.ok(toasts.some((t) => /band count 12/i.test(t.msg)));
+
+    ctrl.dispose();
+  });
 });

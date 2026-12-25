@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Interactive HTML5 Canvas Bode plot for the 10-band Cytomic/ZDF SVF EQ.
  *
@@ -97,7 +98,7 @@ export class BodePlot {
 
   setData(config, sampleRateHz) {
     this.config = config;
-    this.sampleRateHz = sampleRateHz || 48000;
+    this.sampleRateHz = Number.isFinite(sampleRateHz) && sampleRateHz > 0 ? sampleRateHz : 48000;
     this.draw();
   }
 
@@ -143,7 +144,9 @@ export class BodePlot {
   }
 
   #handlePointerDown(ev) {
+    if (!this.config) return;
     const { x, y, plotW, plotH } = this.#getCanvasPos(ev);
+    if (plotW <= 0 || plotH <= 0) return;
     const idx = this.#findNearestHandle(x, y, plotW, plotH);
     if (idx !== -1) {
       this.dragBand = idx;
@@ -161,6 +164,7 @@ export class BodePlot {
   #handlePointerMove(ev) {
     if (!this.config) return;
     const { x, y, plotW, plotH } = this.#getCanvasPos(ev);
+    if (plotW <= 0 || plotH <= 0) return;
     const freq = Math.round(xToFreq(x, plotW));
     const db = yToDb(y, plotH);
 
@@ -216,6 +220,7 @@ export class BodePlot {
   #handleWheel(ev) {
     if (!this.config) return;
     const { x, y, plotW, plotH } = this.#getCanvasPos(ev);
+    if (plotW <= 0 || plotH <= 0) return;
     const targetBand =
       this.dragBand !== -1 ? this.dragBand : this.#findNearestHandle(x, y, plotW, plotH, 24);
     if (targetBand === -1) return;
@@ -275,12 +280,14 @@ export class BodePlot {
     }
 
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const W = rect.width;
     const H = rect.height;
     const plotW = W - PLOT.padL - PLOT.padR;
     const plotH = H - PLOT.padT - PLOT.padB;
+    if (plotW <= 0 || plotH <= 0) return;
 
     ctx.fillStyle = "#090c11";
     ctx.fillRect(0, 0, W, H);

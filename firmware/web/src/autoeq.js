@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * AutoEQ .txt parser and canonical exporter.
  *
