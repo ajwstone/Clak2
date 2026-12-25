@@ -24,9 +24,9 @@
 #define CLAK2_ALWAYS_INLINE [[gnu::always_inline]] inline
 #define CLAK2_NAKED [[gnu::naked]]
 #define CLAK2_SECTION(sec) [[gnu::section(sec)]]
-#define CLAK2_ITCMFUNC [[gnu::section(".itcm"), gnu::noinline]]
+#define CLAK2_ITCMFUNC [[gnu::section(".itcm_text"), gnu::noinline]]
 #define CLAK2_ITCMFUNC_FLATTEN                                                 \
-  [[gnu::section(".itcm"), gnu::noinline, gnu::flatten]]
+  [[gnu::section(".itcm_text"), gnu::noinline, gnu::flatten]]
 #define CLAK2_DMA_BUFFER [[gnu::section(".dma_buffers"), gnu::aligned(32)]]
 #else
 #define CLAK2_USED
@@ -39,7 +39,7 @@
 #define CLAK2_DMA_BUFFER alignas(32)
 #endif
 
-// Cold, non-ISR code relocated from Flash into write-protected AXISRAM_RO so
+// Cold, non-ISR code relocated from Flash into write-protected AXISRAM_RX so
 // zero Flash reads/fetches occur after boot (prevents stalls during NVM ops).
 #if CLAK2_ARM_TARGET && (defined(__GNUC__) || defined(__clang__))
 #define CLAK2_AXI_COLD [[gnu::section(".axi_text"), gnu::noinline]]

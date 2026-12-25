@@ -22,17 +22,17 @@ extern uint32_t _estack;
 extern uint32_t _eemergency_stack;
 extern uint32_t _svector_flash;
 extern uint32_t _evector_flash;
-extern uint32_t _sitcm_vec;
-extern uint32_t _sitcm_load;
-extern uint32_t _sitcm;
-extern uint32_t _eitcm;
+extern uint32_t _svector_itcm;
+extern uint32_t _sitcm_text_load;
+extern uint32_t _sitcm_text;
+extern uint32_t _eitcm_text;
 extern uint32_t _saxi_text_load;
 extern uint32_t _saxi_text;
 extern uint32_t _eaxi_text;
 extern uint32_t _srodata_load;
 extern uint32_t _srodata;
 extern uint32_t _erodata;
-extern uint32_t _sidata;
+extern uint32_t _sdata_load;
 extern uint32_t _sdata;
 extern uint32_t _edata;
 extern uint32_t _sbss;
@@ -205,17 +205,17 @@ void clak2_boot_init() noexcept {
   (void)ahb2_rb;
   __DSB();
 
-  // 3. Relocate vector table and .itcm hot code into zero-wait ITCM,
-  // .axi_text into write-protected AXISRAM_RO, and .rodata into 0-wait
+  // 3. Relocate vector table and .itcm_text hot code into zero-wait ITCM,
+  // .axi_text into write-protected AXISRAM_RX, and .rodata into 0-wait
   // write-protected DTCM_RO (all before MPU and caches are enabled).
   const auto vec_words = static_cast<size_t>(&_evector_flash - &_svector_flash);
-  CopyWords(&_sitcm_vec, &_svector_flash, &_sitcm_vec + vec_words);
-  CopyWords(&_sitcm, &_sitcm_load, &_eitcm);
+  CopyWords(&_svector_itcm, &_svector_flash, &_svector_itcm + vec_words);
+  CopyWords(&_sitcm_text, &_sitcm_text_load, &_eitcm_text);
   CopyWords(&_saxi_text, &_saxi_text_load, &_eaxi_text);
   CopyWords(&_srodata, &_srodata_load, &_erodata);
 
   // 4. Initialize .data, zero .bss and .dma_buffers, paint unused stack.
-  CopyWords(&_sdata, &_sidata, &_edata);
+  CopyWords(&_sdata, &_sdata_load, &_edata);
   ZeroWords(&_sbss, &_ebss);
   ZeroWords(&_sdma_buffers, &_edma_buffers);
 

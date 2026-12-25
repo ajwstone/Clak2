@@ -36,12 +36,12 @@ Never rely on LLM memory when verifying STM32H7B0VBT6 registers (`RM0455`), elec
   - **Region 2**: `0x20000000` `1 KB` DTCM stack guard (`NO_ACCESS`, `XN`).
   - **Region 3**: `0x24000000` `1 MB` AXI SRAM (`WBWA` `1/1/1/0`, `FULL_ACCESS`, `XN`; bottom `64 KB` overridden by Region 5).
   - **Region 4**: `0x30000000` `128 KB` AHB SRAM1+2 (Non-Cacheable DMA1 `TEX=1, C=0, B=0, S=0`, `FULL_ACCESS`, `XN`).
-  - **Region 5**: `0x24000000` `64 KB` `AXISRAM_RO` (`.axi_text` cold non-ISR code, `WBWA` `1/1/1/0`, `PRIV_RO`, Exec; zero-Flash-fetch safe during NVM write/erase).
+  - **Region 5**: `0x24000000` `64 KB` `AXISRAM_RX` (`.axi_text` cold non-ISR code, `WBWA` `1/1/1/0`, `PRIV_RO`, Exec; zero-Flash-fetch safe during NVM write/erase).
   - **Region 6**: `0x2001C000` `8 KB` `DTCM_RO` (`.rodata`, `1/0/0/0`, `PRIV_RO`, `XN`, 0-wait).
-  - **Region 7**: `0x0801C000` `16 KB` `NVM_FLASH` Sectors 14–15 (Normal Non-Cacheable `1/0/0/0`, `FULL_ACCESS`, `XN`).
-- Enable `SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_USGFAULTENA_Msk` (`SCB->SHCSR = 0x00070000` with `MEMFAULTENA` from `ARM_MPU_Enable`) so faults report exact `FaultKind` in `DTCM_NOINIT` `g_fault_diag` (`0x2001FDC0`, `64 B`) using `512 B` `EMERGENCY_RAM` stack (`0x2001FE00`).
+  - **Region 7**: `0x0801C000` `16 KB` `FLASH_NVM` Sectors 14–15 (Normal Non-Cacheable `1/0/0/0`, `FULL_ACCESS`, `XN`).
+- Enable `SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_USGFAULTENA_Msk` (`SCB->SHCSR = 0x00070000` with `MEMFAULTENA` from `ARM_MPU_Enable`) so faults report exact `FaultKind` in `DTCM_NOINIT` `g_fault_diag` (`0x2001FDC0`, `64 B`) using `512 B` `DTCM_EMERGENCY` stack (`0x2001FE00`).
 - Clock tree: `12.288 MHz` HSE bypass (`PH0`) -> `PLL1` (`M=1, N=40, VCO=491.52 MHz, P=4 -> 122.88 MHz SYSCLK VOS2, FLASH_LATENCY_3 | WRHIGHFREQ_0, APB1..4 = 61.44 MHz, Q=10 -> 49.152 MHz SAI2_A <= 80 MHz VOS2 limit`); `PLL3` (`M=4, N=125, VCO=384.00 MHz, P=Q=R=8 -> 48.000 MHz` for `SPI2`, `USB_OTG_HS`, `LPUART1`, `ADC1 / 4 / 2 = 6.0 MHz`).
-- Relocate `.itcm_vector` (`SCB->VTOR = 0`) and hot runtime `.text`/`.itcm` into zero-wait `64 KB` ITCM, cold non-ISR code `.axi_text` into `AXISRAM_RO` (`0x24000000`), and `.rodata` into `DTCM_RO` (`0x2001C000`); keep `startup.cpp` in `.boot_text` in Flash. Zero Flash fetches occur after boot.
+- Relocate `.itcm_vector` (`SCB->VTOR = 0`) and hot runtime `.text`/`.itcm_text` into zero-wait `64 KB` ITCM, cold non-ISR code `.axi_text` into `AXISRAM_RX` (`0x24000000`), and `.rodata` into `DTCM_RO` (`0x2001C000`); keep `startup.cpp` in `.boot_text` in Flash. Zero Flash fetches occur after boot.
 
 ## 3. Peripheral Register Contracts
 - **`PCM5122PWR` (`U17`) over `SPI2`** (`PB12..15`, `AF5`, Mode 1 `CPOL=0/CPHA=1`, `/32` = `1.5 Mbps`, bounded timeout, superloop-only): Init requires rails settled (`RAIL_PWR_SV=0` `100 ms` + `RAIL_EN=1` `250 ms`), software standby/reset/wake, writes + readback verifies `0x28 = 0x03`, `0x2B = 0x01`, `0x3C = 0x01`. Volume register `0x3D`: `0x00` (`+24 dB`), `0x30` (`0 dB`), `0xFE` (`-103 dB`), `0xFF` (Mute).
@@ -56,7 +56,7 @@ Never rely on LLM memory when verifying STM32H7B0VBT6 registers (`RM0455`), elec
   - **Queue Polling & Flag Clear**: Clear `FLASH->CCR1` (`CLR_EOP | CLR_WRPERR | CLR_PGSERR | CLR_STRBERR | CLR_INCERR | CLR_RDPERR | CLR_RDSERR | CLR_SNECCERR | CLR_DBECCERR`) before new writes/erases (latched errors block programming), and bound-poll `FLASH_SR_QW == 0` before and after operations.
   - **128-bit Auto-Trigger**: Set `FLASH_CR_PG` + `ISB`/`DSB`, then issue 4 sequential 32-bit stores (`dst[0..3]`) to the aligned 16-byte address in Sectors 14–15 (`0x0801C000..0x0801FFFF`); AXI write buffer auto-triggers Flash programming without `FLASH_CR_FW`.
   - **Boot-Only `BFHFNMIGN + FAULTMASK=1`**: `ReadWord128Safe()` enables `SCB_CCR_BFHFNMIGN_Msk` and `__disable_fault_irq()` (`FAULTMASK=1`, PM0253 §2.5.3 / RM0455 §4.7.6) to tolerate torn ECC BusFaults while latching `FLASH_SR1.DBECCERR`. MUST execute strictly at boot before `BeginRailStartup()`/`ArmComparators()`.
-  - **Zero-Flash Execution & Region 7**: All `Stm32H7FlashNvm` methods MUST run from `AXISRAM_RO` (`CLAK2_AXI_COLD`), with Sectors 14–15 mapped in MPU Region 7 as Normal Non-Cacheable (`FULL_ACCESS`, `XN`) for clean readback verification.
+  - **Zero-Flash Execution & Region 7**: All `Stm32H7FlashNvm` methods MUST run from `AXISRAM_RX` (`CLAK2_AXI_COLD`), with Sectors 14–15 mapped in MPU Region 7 as Normal Non-Cacheable (`FULL_ACCESS`, `XN`) for clean readback verification.
 
 ## 4. Verified STM32H7B0 & TinyUSB `0.21.0` Quirks
 - **DWC2 `SGONAK`/`BOUTNAKEFF` Deadlock (`RM0455 §62.15.6 pp.2674–2675`, `dcd_dwc2.c`)**: `OTG_DCTL.SGONAK = 1` writes a Global OUT NAK word into the RX FIFO; `GONAKEFF` asserts **only after the application pops it** via `RXFLVL`. Masking `OTG_HS_IRQn` during `tud_task()` deadlocks `SET_INTERFACE` / `edpt_disable()`. Always use `ScopedSaiDmaBasepriLock` (`BASEPRI = 0x20`).

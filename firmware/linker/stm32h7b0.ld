@@ -5,28 +5,29 @@ ENTRY(Reset_Handler)
 
 MEMORY
 {
-  ITCMRAM       (xrw) : ORIGIN = 0x00000000, LENGTH = 64K
-  FLASH         (rx)  : ORIGIN = 0x08000000, LENGTH = 112K
-  NVM_FLASH     (r)   : ORIGIN = 0x0801C000, LENGTH = 16K
-  DTCM_GUARD    (r)   : ORIGIN = 0x20000000, LENGTH = 1K
-  DTCM_STACK    (rw)  : ORIGIN = 0x20000400, LENGTH = 8K
-  DTCM_STATIC   (rw)  : ORIGIN = 0x20002400, LENGTH = 105472
-  DTCM_RO       (r)   : ORIGIN = 0x2001C000, LENGTH = 8K
-  DTCM_NOINIT   (rw)  : ORIGIN = 0x2001FDC0, LENGTH = 64
-  EMERGENCY_RAM (rw)  : ORIGIN = 0x2001FE00, LENGTH = 512
-  AXISRAM_RO    (rx)  : ORIGIN = 0x24000000, LENGTH = 64K
-  AXISRAM       (rw)  : ORIGIN = 0x24010000, LENGTH = 960K
-  AHBSRAM       (rw)  : ORIGIN = 0x30000000, LENGTH = 128K
+  ITCMRAM        (xrw) : ORIGIN = 0x00000000, LENGTH = 64K
+  FLASH          (rx)  : ORIGIN = 0x08000000, LENGTH = 112K
+  FLASH_NVM      (r)   : ORIGIN = 0x0801C000, LENGTH = 16K
+  DTCM_GUARD     (r)   : ORIGIN = 0x20000000, LENGTH = 1K
+  DTCM_STACK     (rw)  : ORIGIN = 0x20000400, LENGTH = 8K
+  DTCM_STATIC    (rw)  : ORIGIN = 0x20002400, LENGTH = 105472
+  DTCM_RO        (r)   : ORIGIN = 0x2001C000, LENGTH = 8K
+  /* 0x2001E000..0x2001FDBF (7,616 B) unused: pads DTCM_RO to 8 KB MPU alignment */
+  DTCM_NOINIT    (rw)  : ORIGIN = 0x2001FDC0, LENGTH = 64
+  DTCM_EMERGENCY (rw)  : ORIGIN = 0x2001FE00, LENGTH = 512
+  AXISRAM_RX     (rx)  : ORIGIN = 0x24000000, LENGTH = 64K
+  AXISRAM        (rw)  : ORIGIN = 0x24010000, LENGTH = 960K
+  AHBSRAM        (rw)  : ORIGIN = 0x30000000, LENGTH = 128K
 }
 
 _sstack = ORIGIN(DTCM_STACK);
 _estack = ORIGIN(DTCM_STACK) + LENGTH(DTCM_STACK);
 _snoinit = ORIGIN(DTCM_NOINIT);
 _enoinit = ORIGIN(DTCM_NOINIT) + LENGTH(DTCM_NOINIT);
-_semergency_stack = ORIGIN(EMERGENCY_RAM);
-_eemergency_stack = ORIGIN(EMERGENCY_RAM) + LENGTH(EMERGENCY_RAM);
-_snvm_flash = ORIGIN(NVM_FLASH);
-_envm_flash = ORIGIN(NVM_FLASH) + LENGTH(NVM_FLASH);
+_semergency_stack = ORIGIN(DTCM_EMERGENCY);
+_eemergency_stack = ORIGIN(DTCM_EMERGENCY) + LENGTH(DTCM_EMERGENCY);
+_sflash_nvm = ORIGIN(FLASH_NVM);
+_eflash_nvm = ORIGIN(FLASH_NVM) + LENGTH(FLASH_NVM);
 
 SECTIONS
 {
@@ -44,9 +45,9 @@ SECTIONS
   .itcm_vector (NOLOAD) :
   {
     . = ALIGN(1024);
-    _sitcm_vec = .;
+    _svector_itcm = .;
     . = . + 1024;
-    _eitcm_vec = .;
+    _evector_itcm = .;
   } >ITCMRAM
 
   /* Boot-time startup code executed directly from Flash before ITCM copy */
@@ -62,7 +63,7 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  /* Cold non-ISR runtime code relocated from Flash into PRIV_RO AXISRAM_RO */
+  /* Cold non-ISR runtime code relocated from Flash into PRIV_RO AXISRAM_RX */
   _saxi_text_load = LOADADDR(.axi_text);
   .axi_text :
   {
@@ -76,22 +77,22 @@ SECTIONS
     *(.text._GLOBAL__sub_I_*)
     . = ALIGN(4);
     _eaxi_text = .;
-  } >AXISRAM_RO AT> FLASH
+  } >AXISRAM_RX AT> FLASH
 
   /* Hot runtime & ISR code relocated into zero-wait 64 KB ITCM */
-  _sitcm_load = LOADADDR(.itcm);
-  .itcm :
+  _sitcm_text_load = LOADADDR(.itcm_text);
+  .itcm_text :
   {
     . = ALIGN(4);
-    _sitcm = .;
-    *(.itcm)
-    *(.itcm*)
+    _sitcm_text = .;
+    *(.itcm_text)
+    *(.itcm_text*)
     *(.text)
     *(.text*)
     *(.glue_7)
     *(.glue_7t)
     . = ALIGN(4);
-    _eitcm = .;
+    _eitcm_text = .;
     _etext = .;
   } >ITCMRAM AT> FLASH
 
@@ -137,7 +138,7 @@ SECTIONS
   } >FLASH
 
   /* Initialized data in DTCM_STATIC (CPU-private, zero-wait, no DMA) */
-  _sidata = LOADADDR(.data);
+  _sdata_load = LOADADDR(.data);
   .data :
   {
     . = ALIGN(4);
@@ -177,7 +178,7 @@ SECTIONS
     . = ALIGN(8);
     KEEP(*(.emergency_stack))
     . = ALIGN(8);
-  } >EMERGENCY_RAM
+  } >DTCM_EMERGENCY
 
   /* DMA1-accessible Non-Cacheable AHB SRAM1+2 (0x30000000, MPU Region 4) */
   .dma_buffers (NOLOAD) :
@@ -190,7 +191,7 @@ SECTIONS
     _edma_buffers = .;
   } >AHBSRAM
 
-  /* D-Cached CPU-only AXI SRAM expansion area (0x24000000, MPU Region 3) */
+  /* D-Cached CPU-only AXI SRAM expansion area (0x24010000, MPU Region 3) */
   .axi_sram (NOLOAD) :
   {
     . = ALIGN(32);
@@ -239,11 +240,11 @@ SECTIONS
 ASSERT(_sstack == 0x20000400, "_sstack must immediately follow 1 KB MPU stack guard");
 ASSERT(_estack == 0x20002400, "_estack must be at top of 8 KB DTCM stack");
 ASSERT(_snoinit == 0x2001FDC0, ".noinit must be pinned at 0x2001FDC0");
-ASSERT(_eemergency_stack == 0x20020000, "EMERGENCY_RAM must end at top of DTCM");
+ASSERT(_eemergency_stack == 0x20020000, "DTCM_EMERGENCY must end at top of DTCM");
 ASSERT((_sdma_buffers % 32) == 0, ".dma_buffers must be 32-byte cache-line aligned");
 ASSERT((_evector_flash - _svector_flash) <= 1024, "Vector table must fit within 1 KB ITCM reservation");
-ASSERT(((_eitcm - _sitcm) + 1024) <= 65536, "Relocated ITCM vector table + runtime code must fit in 64 KB ITCMRAM");
-ASSERT(_saxi_text == 0x24000000, ".axi_text must start at AXISRAM_RO 0x24000000");
-ASSERT((_eaxi_text - _saxi_text) <= 65536, ".axi_text must fit in 64 KB AXISRAM_RO");
+ASSERT(((_eitcm_text - _sitcm_text) + 1024) <= 65536, "Relocated ITCM vector table + runtime code must fit in 64 KB ITCMRAM");
+ASSERT(_saxi_text == 0x24000000, ".axi_text must start at AXISRAM_RX 0x24000000");
+ASSERT((_eaxi_text - _saxi_text) <= 65536, ".axi_text must fit in 64 KB AXISRAM_RX");
 ASSERT(_srodata == 0x2001C000, ".rodata must start at DTCM_RO 0x2001C000");
 ASSERT((_erodata - _srodata) <= 8192, ".rodata must fit in 8 KB DTCM_RO");

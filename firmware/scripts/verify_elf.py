@@ -99,8 +99,8 @@ EXCEPTION_FRAME_BYTES = 104
 
 MAX_FLASH_BYTES = 114688
 MAX_ITCM_BYTES = 65536
-MAX_AXI_RO_BYTES = 65536
-AXISRAM_RO_ADDR = 0x24000000
+MAX_AXI_RX_BYTES = 65536
+AXISRAM_RX_ADDR = 0x24000000
 MAX_DTCM_RO_BYTES = 8192
 DTCM_RO_ADDR = 0x2001C000
 MAX_DTCM_STATIC_BYTES = 105472
@@ -228,7 +228,7 @@ def _verify_sections_and_placement(
     flash_used = (
         sec_size(".isr_vector")
         + sec_size(".boot_text")
-        + sec_size(".itcm")
+        + sec_size(".itcm_text")
         + sec_size(".axi_text")
         + sec_size(".rodata")
         + sec_size(".preinit_array")
@@ -236,8 +236,8 @@ def _verify_sections_and_placement(
         + sec_size(".fini_array")
         + sec_size(".data")
     )
-    itcm_used = sec_size(".itcm_vector") + sec_size(".itcm")
-    axi_ro_used = sec_size(".axi_text")
+    itcm_used = sec_size(".itcm_vector") + sec_size(".itcm_text")
+    axi_rx_used = sec_size(".axi_text")
     dtcm_ro_used = sec_size(".rodata")
     dtcm_static_used = sec_size(".data") + sec_size(".bss")
 
@@ -245,13 +245,13 @@ def _verify_sections_and_placement(
         errors.append(f"Flash usage ({flash_used} B) exceeds {MAX_FLASH_BYTES} B limit")
     if itcm_used > MAX_ITCM_BYTES:
         errors.append(f"ITCM usage ({itcm_used} B) exceeds {MAX_ITCM_BYTES} B limit")
-    if axi_ro_used > MAX_AXI_RO_BYTES:
+    if axi_rx_used > MAX_AXI_RX_BYTES:
         errors.append(
-            f"AXISRAM_RO (.axi_text = {axi_ro_used} B) exceeds {MAX_AXI_RO_BYTES} B limit"
+            f"AXISRAM_RX (.axi_text = {axi_rx_used} B) exceeds {MAX_AXI_RX_BYTES} B limit"
         )
-    if sec_size(".axi_text") > 0 and sec_addr(".axi_text") != AXISRAM_RO_ADDR:
+    if sec_size(".axi_text") > 0 and sec_addr(".axi_text") != AXISRAM_RX_ADDR:
         errors.append(
-            f".axi_text expected at 0x{AXISRAM_RO_ADDR:08x}, got {sec_addr('.axi_text')}"
+            f".axi_text expected at 0x{AXISRAM_RX_ADDR:08x}, got {sec_addr('.axi_text')}"
         )
     if dtcm_ro_used > MAX_DTCM_RO_BYTES:
         errors.append(
@@ -271,8 +271,10 @@ def _verify_sections_and_placement(
             f".itcm_vector expected at 0x{ITCM_VEC_ADDR:08x} ({ITCM_VEC_SIZE} B), "
             f"got addr={sec_addr('.itcm_vector')} size={sec_size('.itcm_vector')}"
         )
-    if sec_addr(".itcm") != ITCM_CODE_ADDR:
-        errors.append(f".itcm expected at 0x{ITCM_CODE_ADDR:08x}, got {sec_addr('.itcm')}")
+    if sec_addr(".itcm_text") != ITCM_CODE_ADDR:
+        errors.append(
+            f".itcm_text expected at 0x{ITCM_CODE_ADDR:08x}, got {sec_addr('.itcm_text')}"
+        )
     if sec_addr(".data") != DTCM_DATA_ADDR:
         errors.append(f".data expected at 0x{DTCM_DATA_ADDR:08x}, got {sec_addr('.data')}")
 
@@ -594,7 +596,7 @@ def _parse_disasm_call_graph(disasm_raw: str) -> tuple[dict[str, set[str]], dict
             if "+" in raw_target:
                 continue
             target = raw_target
-            if target != current_func and not target.startswith(("_sitcm", "_etext", "_stext")):
+            if target != current_func and not target.startswith(("_sitcm_text", "_etext", "_stext")):
                 calls[current_func].add(target)
 
     # Add synthetic edge for ARM Thumb long branch thunks (__Thumbv7ABSLongThunk_<sym>)

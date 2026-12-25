@@ -4,7 +4,7 @@
 
 ## 1. Bench Hardware Setup & Interfaces
 
-- **DUT**: CLAK2 PCB1 (`STM32H7B0VBT6`, LQFP100, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash partitioned into `112 KB` firmware Sectors 0–13 + `16 KB` `NVM_FLASH` Sectors 14–15 @ `0x0801C000`, hot runtime code in `64 KB` ITCM, `.axi_text` in `64 KB` `AXISRAM_RO` @ `0x24000000`, `.rodata` in `8 KB` `DTCM_RO` @ `0x2001C000`).
+- **DUT**: CLAK2 PCB1 (`STM32H7B0VBT6`, LQFP100, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash partitioned into `112 KB` firmware Sectors 0–13 + `16 KB` `FLASH_NVM` Sectors 14–15 @ `0x0801C000`, hot runtime code in `64 KB` ITCM, `.axi_text` in `64 KB` `AXISRAM_RX` @ `0x24000000`, `.rodata` in `8 KB` `DTCM_RO` @ `0x2001C000`).
 - **SWD / Debug Probe**: ST-LINK V3 (`0483:3754`, `STLINK V3J17M10`) via OpenOCD (`interface/stlink.cfg`, `target/stm32h7x.cfg`). `DBGMCU->APB4FZ1.DBG_IWDG1` freezes `IWDG1` when halted.
 - **LPUART1 Telemetry & CLI VCP**: `PB6` (`TX`, `AF8`) / `PB7` (`RX`, `AF8`), `115200 8N1`, `PLL3_Q = 48.000 MHz`, ST-LINK V3 virtual COM port (`/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_*-if01`, typically `/dev/ttyACM0`); non-blocking NDJSON telemetry TX + optional DSP CLI RX.
 - **USB Composite Device (UAC1 + WebUSB Vendor Bulk)**: `USB_OTG_HS` embedded FS PHY (`PA11`/`PA12` `AF10`, `12 Mbps`, `bcdUSB 2.10`), `VID:PID = CAFE:4010`, Product `"CLAK2 USB DAC"`, Interface 0/1 UAC1 Async stereo sink (`Alt 1`: `24-bit packed` `96/48 kHz`, `Alt 2`: `16-bit` `48 kHz`) + Interface 2 WebUSB Vendor Bulk (`EP 0x02/0x82`, `64 B`, BOS WebUSB + MS OS 2.0 WinUSB; Linux udev rule `firmware/web/99-clak2-webusb.rules`).
@@ -76,7 +76,7 @@ python3 firmware/scripts/hil/audio_loopback.py --dsp-check --level-dbfs -3.0
 
 ### 5.1 v2.1.1 Release Baseline (`2026-12-25`, `DspPipeline` + Spans/Constants/Rule-of-5 + Stack Hygiene)
 
-- **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 57,464 / 114,688 B` (`50.1%`), `ITCM 22,000 / 65,536 B` (`33.6%`), `AXISRAM_RO ~32.6 KB / 64 KB`, `DTCM 9,540 / 105,472 B` (`9.0%`), static worst-case `Stack 2,220 / 8,192 B` (budget `4,096 B`, main `732 B`, Prio 2 `344 B`), audio hot path `10,226 B`, `VFP 729 ops`.
+- **Build (`stm32h7b0-release`, Full LTO, `firmware/build/fw.elf`)**: `Flash 57,464 / 114,688 B` (`50.1%`), `ITCM 22,000 / 65,536 B` (`33.6%`), `AXISRAM_RX ~32.6 KB / 64 KB`, `DTCM 9,540 / 105,472 B` (`9.0%`), static worst-case `Stack 2,220 / 8,192 B` (budget `4,096 B`, main `732 B`, Prio 2 `344 B`), audio hot path `10,226 B`, `VFP 729 ops`.
 - **Compliance (`./scripts/verify_compliance.sh`)**: **10/10 PASS** (`199/199` host & ASan/UBSan tests; coverage `98.8%` line / `88.0%` branch across 36 files; Check 10 WebUSB Studio `39/39` Node tests, `94.19%` line / `85.94%` branch).
 - **BV-01..BV-08 (`run_hil.py --elf firmware/build/fw.elf`)**: **8/8 PASS** (`96 kHz S24_3LE` bypass `dma_max=4,305 cyc` / `35.0 us` / `3.5%` of `1 ms`, `usb_max=2,625 cyc`, `stk=592 B` (`824 B` peak w/ `Alt 2`/10-band), `urun_delta=0`).
 - **BV-09 (`webusb_test.py`)**: **5/5 PASS** (`flags=0x0001`, concurrent `96 kHz` streaming `urun_delta=0`, live Flash `NVM_SAVE` `erases=0->0`, `urun_delta=0`, OpenOCD hardware reset persistence verified).
