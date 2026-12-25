@@ -91,7 +91,8 @@
       "configurePreset": "host-tests",
       "targets": [
         "clak2_host_tests",
-        "clak2_test_dsp_fast_math"
+        "clak2_test_dsp_fast_math",
+        "clak2_webusb_bridge"
       ]
     },
     {

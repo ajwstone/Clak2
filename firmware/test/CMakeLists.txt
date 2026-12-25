@@ -81,3 +81,11 @@ target_compile_options(clak2_test_dsp_fast_math PRIVATE
   -ffp-contract=fast
 )
 add_test(NAME clak2_dsp_fast_math_tests COMMAND clak2_test_dsp_fast_math)
+
+# Host-only stdin/stdout bridge for cross-language JS <-> C++ WebUSB contract tests
+add_executable(clak2_webusb_bridge tools/webusb_contract_bridge.cpp)
+target_link_libraries(clak2_webusb_bridge
+  PRIVATE
+    clak2::core
+    clak2::warnings
+)
