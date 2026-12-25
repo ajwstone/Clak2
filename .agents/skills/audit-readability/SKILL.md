@@ -16,7 +16,7 @@ Use `/review-pr` and `/review-deep` to hunt hardware bugs and verify silicon saf
 
 ## Tier 0 — Baseline Confirmation
 
-Confirm the working tree builds and passes `cd firmware && ./scripts/verify_compliance.sh` (8/8 gates) so readability refactors never mask functional bugs.
+Confirm the working tree builds and passes `cd firmware && ./scripts/verify_compliance.sh` (9/9 gates) so readability refactors never mask functional bugs.
 
 ---
 
@@ -61,4 +61,4 @@ Pass `Args: {"files": ["firmware/src/target/stm32h7/sai.cpp", "firmware/inc/clak
    - **What gets deleted** (globals, atomics, duplicated blocks, magic numbers, unused buffers),
    - Hardware/ISR risk level and expected ITCM/DTCM/Flash impact.
 3. Wait for the user's choice before editing any code.
-4. After implementing the approved refactor, run `cd firmware && ./scripts/verify_compliance.sh` (8/8 gates) and `python3 firmware/scripts/hil/run_hil.py --elf firmware/build/fw.elf` (8/8 checks) if target code changed.
+4. After implementing the approved refactor, run `cd firmware && ./scripts/verify_compliance.sh` (9/9 gates) and `python3 firmware/scripts/hil/run_hil.py --elf firmware/build/fw.elf` (8/8 checks) if target code changed.

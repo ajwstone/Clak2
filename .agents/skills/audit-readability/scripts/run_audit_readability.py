@@ -81,6 +81,7 @@ HOTSPOT_SHARDS = {
             "firmware/inc/clak2/dsp/soft_clipper.hpp",
             "firmware/inc/clak2/dsp/svf_eq.hpp",
             "firmware/inc/clak2/dsp/simple_dsp_pipeline.hpp",
+            "firmware/src/dsp/dsp_coeffs.cpp",
             "firmware/src/dsp/simple_dsp_pipeline.cpp",
             "firmware/inc/clak2/usb/vendor_bulk_driver.hpp",
             "firmware/src/usb/audio_callbacks.cpp",

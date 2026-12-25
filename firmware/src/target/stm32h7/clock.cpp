@@ -5,13 +5,9 @@
 #include "clak2/platform.hpp"
 
 #if CLAK2_ARM_TARGET
-#include <utility>
-
 #include "clak2/bsp/board_config.hpp"
 #include "clak2/bsp/pin_mapping.hpp"
-#include "clak2/target/stm32h7/gpio_util.hpp"
 #include "stm32h7xx_ll_bus.h"
-#include "stm32h7xx_ll_gpio.h"
 #include "stm32h7xx_ll_pwr.h"
 #include "stm32h7xx_ll_rcc.h"
 #include "stm32h7xx_ll_system.h"
@@ -25,12 +21,20 @@ static_assert(HSE_VALUE == bsp::kHseFrequencyHz,
 static_assert(LL_FLASH_LATENCY_3 ==
                   (bsp::kFlashLatency << FLASH_ACR_LATENCY_Pos),
               "bsp::kFlashLatency must match LL_FLASH_LATENCY_3");
-static_assert(LL_GPIO_PIN_2 == bsp::pins::kRailEn.Mask(),
-              "LL_GPIO_PIN_2 must match PinDesc::Mask() for pin 2");
 
 namespace {
 
 constexpr uint32_t kMaxClockWaitLoops = 4'000'000U;
+constexpr uint32_t kAllInterconnectClockGates =
+    RCC_CKGAENR_AXICKG | RCC_CKGAENR_AHBCKG | RCC_CKGAENR_CPUCKG |
+    RCC_CKGAENR_SDMMCCKG | RCC_CKGAENR_MDMACKG | RCC_CKGAENR_DMA2DCKG |
+    RCC_CKGAENR_LTDCCKG | RCC_CKGAENR_GFXMMUMCKG | RCC_CKGAENR_AHB12CKG |
+    RCC_CKGAENR_AHB34CKG | RCC_CKGAENR_FLIFTCKG | RCC_CKGAENR_OCTOSPI2CKG |
+    RCC_CKGAENR_FMCCKG | RCC_CKGAENR_OCTOSPI1CKG | RCC_CKGAENR_AXIRAM1CKG |
+    RCC_CKGAENR_AXIRAM2CKG | RCC_CKGAENR_AXIRAM3CKG | RCC_CKGAENR_GFXMMUSCKG |
+    RCC_CKGAENR_ECCRAMCKG | RCC_CKGAENR_EXTICKG | RCC_CKGAENR_JTAGCKG;
+static_assert(kAllInterconnectClockGates == 0xE003FFFFUL,
+              "Interconnect clock gate mask must match all active domains");
 
 template <typename TPredicate>
 [[nodiscard]] bool WaitUntil(TPredicate pred) noexcept {
@@ -50,38 +54,6 @@ void HandleClockInitTimeout() noexcept {
   }
 }
 
-[[nodiscard]] GPIO_TypeDef *MapPort(bsp::pins::Port port) noexcept {
-  switch (port) {
-  case bsp::pins::Port::kA:
-    return GPIOA;
-  case bsp::pins::Port::kB:
-    return GPIOB;
-  case bsp::pins::Port::kC:
-    return GPIOC;
-  case bsp::pins::Port::kD:
-    return GPIOD;
-  case bsp::pins::Port::kE:
-    return GPIOE;
-  case bsp::pins::Port::kH:
-    return GPIOH;
-  }
-  std::unreachable();
-}
-
-void ConfigureOutputPin(const bsp::pins::PinDesc &pin,
-                        bool initial_high) noexcept {
-  gpio::ConfigureOutputPin(MapPort(pin.port), pin.Mask(), initial_high,
-                           LL_GPIO_SPEED_FREQ_LOW);
-}
-
-void ConfigureAnalogPin(const bsp::pins::PinDesc &pin) noexcept {
-  gpio::ConfigureAnalogPin(MapPort(pin.port), pin.Mask());
-}
-
-void ConfigureInputPullDownPin(const bsp::pins::PinDesc &pin) noexcept {
-  gpio::ConfigureInputPullDownPin(MapPort(pin.port), pin.Mask());
-}
-
 } // namespace
 #endif
 
@@ -89,7 +61,7 @@ void Stm32H7Clock::InitializeSystemClocks() noexcept {
   if constexpr (kIsArmTarget) {
 #if CLAK2_ARM_TARGET
     // 1. Enable AXI/AHB clock gating for all active interconnect domains.
-    RCC->CKGAENR = 0xE003FFFFUL;
+    RCC->CKGAENR = kAllInterconnectClockGates;
 
     // 2. Configure LDO-only VOS2 supply (<= 160 MHz) and wait for VOS ready.
     LL_PWR_ConfigSupply(LL_PWR_LDO_SUPPLY);
@@ -216,65 +188,6 @@ void Stm32H7Clock::InitializeSystemClocks() noexcept {
       }
     }
 #endif
-  }
-}
-
-void Stm32H7Clock::InitializeSafeBootGpios() noexcept {
-  if constexpr (kIsArmTarget) {
-#if CLAK2_ARM_TARGET
-    LL_AHB4_GRP1_EnableClock(
-        LL_AHB4_GRP1_PERIPH_GPIOA | LL_AHB4_GRP1_PERIPH_GPIOB |
-        LL_AHB4_GRP1_PERIPH_GPIOC | LL_AHB4_GRP1_PERIPH_GPIOD |
-        LL_AHB4_GRP1_PERIPH_GPIOE | LL_AHB4_GRP1_PERIPH_GPIOH);
-    (void)RCC->AHB4ENR;
-    DataSyncBarrier();
-
-    // Critical analog rail and DAC mute outputs latched to safe levels first.
-    ConfigureOutputPin(bsp::pins::kRailEn, false);
-    ConfigureOutputPin(bsp::pins::kRailPwrSv, true);
-    ConfigureOutputPin(bsp::pins::kDacXsmt, false);
-
-    // Debug test points TP1..TP4 initialized LOW.
-    ConfigureOutputPin(bsp::pins::kDbg1, false);
-    ConfigureOutputPin(bsp::pins::kDbg2, false);
-    ConfigureOutputPin(bsp::pins::kDbg3, false);
-    ConfigureOutputPin(bsp::pins::kDbg4, false);
-
-    // Spare I2S GPIO inputs with internal pulldown.
-    ConfigureInputPullDownPin(bsp::pins::kI2sGpio3);
-    ConfigureInputPullDownPin(bsp::pins::kI2sGpio4);
-
-    // HSE bypass input PH0 and unused PH1 in analog no-pull state.
-    ConfigureAnalogPin(bsp::pins::kHseIn);
-    gpio::ConfigureAnalogPin(GPIOH, LL_GPIO_PIN_1);
-
-    // Analog peripheral pins (COMP1/2, OPAMP1, DAC2).
-    ConfigureAnalogPin(bsp::pins::kMonPos);
-    ConfigureAnalogPin(bsp::pins::kMonNeg);
-    ConfigureAnalogPin(bsp::pins::kVolOpampIn);
-    ConfigureAnalogPin(bsp::pins::kVolOpampOut);
-    ConfigureAnalogPin(bsp::pins::kLedBrightness);
-#endif
-  }
-}
-
-Uid96 Stm32H7Clock::ReadUid() noexcept {
-  if constexpr (kIsArmTarget) {
-#if CLAK2_ARM_TARGET
-    const volatile auto *uid =
-        reinterpret_cast<const volatile uint32_t *>(UID_BASE);
-    return Uid96{
-        .w0 = uid[0],
-        .w1 = uid[1],
-        .w2 = uid[2],
-    };
-#endif
-  } else {
-    return Uid96{
-        .w0 = 0x434C414BU,
-        .w1 = 0x32563230U,
-        .w2 = 0x00000001U,
-    };
   }
 }
 

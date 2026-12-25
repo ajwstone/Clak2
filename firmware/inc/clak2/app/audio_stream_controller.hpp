@@ -174,18 +174,13 @@ public:
     if (!recovery_needed_.exchange(false, std::memory_order_acq_rel)) {
       return false;
     }
-    if (!IsStreaming() || !IsRailsOperational(power_fsm.GetState())) {
+    const AudioPlaybackProfile *profile =
+        active_profile_.load(std::memory_order_relaxed);
+    if (profile == nullptr || !IsRailsOperational(power_fsm.GetState())) {
       StopStream(power_fsm);
       return false;
     }
     if (recovery_attempts_ >= kMaxRecoveryAttempts) {
-      StopStream(power_fsm);
-      stream_fault_stalled_ = true;
-      return false;
-    }
-    const AudioPlaybackProfile *profile =
-        active_profile_.load(std::memory_order_relaxed);
-    if (profile == nullptr) {
       StopStream(power_fsm);
       stream_fault_stalled_ = true;
       return false;

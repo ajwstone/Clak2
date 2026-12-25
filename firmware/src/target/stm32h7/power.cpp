@@ -8,13 +8,11 @@
 #include "clak2/platform.hpp"
 
 #if CLAK2_ARM_TARGET
-#include "clak2/target/stm32h7/gpio_util.hpp"
 #include "stm32h7xx.h"
 #include "stm32h7xx_ll_bus.h"
 #include "stm32h7xx_ll_comp.h"
 #include "stm32h7xx_ll_dac.h"
 #include "stm32h7xx_ll_exti.h"
-#include "stm32h7xx_ll_gpio.h"
 #endif
 
 namespace clak2::target::stm32h7 {
@@ -121,16 +119,8 @@ void Stm32H7PowerHardware::InitializeAnalogAndMonitoring() noexcept {
     (void)LL_APB4_GRP1_IsEnabledClock(LL_APB4_GRP1_PERIPH_DTS);
     DataSyncBarrier();
 
-    // Safe boot GPIO levels: RAIL_PWR_SV=1 (off), RAIL_EN=0, DAC_XSMT=0.
-    gpio::ConfigureOutputPin(GPIOE, bsp::pins::kRailPwrSv.Mask(), true,
-                             LL_GPIO_SPEED_FREQ_HIGH);
-    gpio::ConfigureOutputPin(GPIOE, bsp::pins::kRailEn.Mask(), false,
-                             LL_GPIO_SPEED_FREQ_HIGH);
-    gpio::ConfigureOutputPin(GPIOD, bsp::pins::kDacXsmt.Mask(), false,
-                             LL_GPIO_SPEED_FREQ_HIGH);
-    gpio::ConfigureAnalogPin(GPIOA, bsp::pins::kLedBrightness.Mask());
-    gpio::ConfigureAnalogPin(GPIOB, bsp::pins::kMonPos.Mask());
-    gpio::ConfigureAnalogPin(GPIOE, bsp::pins::kMonNeg.Mask());
+    // Safe boot GPIO levels & analog modes are configured once by
+    // gpio::InitializeSafeBootGpios() prior to peripheral bring-up.
 
     // 2. DAC1 CH1 & CH2: internal rail comparator references (unbuffered).
     ConfigureDac1InternalChannel(LL_DAC_CHANNEL_1, bsp::kDac1RailThresholdCode);
@@ -153,11 +143,9 @@ void Stm32H7PowerHardware::InitializeAnalogAndMonitoring() noexcept {
     ConfigureRailComparator(COMP2, LL_COMP_INPUT_MINUS_DAC1_CH2,
                             LL_COMP_INPUT_PLUS_IO1);
 
-    // 5. DTS thermal monitoring (Priority 3).
+    // 5. DTS thermal monitoring (Priority 3). ArmComparators() sets COMP_IRQn
+    // priority to 0 and enables the IRQ.
     ConfigureDtsMonitor();
-
-    // 6. Set COMP_IRQn priority to 0; ArmComparators() enables the IRQ.
-    NVIC_SetPriority(COMP_IRQn, pal::InterruptPriority::kCompFault);
     DataSyncBarrier();
 #endif
   }

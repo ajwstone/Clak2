@@ -27,14 +27,28 @@ struct AudioCallbackState {
     host_muted = false;
   }
 
-  void ResetToZeroBandwidth(void (*bus_hook)(void *) noexcept = nullptr,
-                            bool reset_rate = true) noexcept {
+  void NotifyStreamStart() const noexcept {
+    if (hooks.on_stream_start == nullptr) {
+      return;
+    }
+    switch (current_alt) {
+    case kAlt24BitPacked:
+      hooks.on_stream_start(hooks.context, AudioFormat::kPcm24BitPacked,
+                            current_sample_rate_hz);
+      break;
+    case kAlt16Bit:
+      hooks.on_stream_start(hooks.context, AudioFormat::kPcm16Bit,
+                            current_sample_rate_hz);
+      break;
+    default:
+      break;
+    }
+  }
+
+  void ResetToZeroBandwidth(bool reset_rate = true) noexcept {
     current_alt = kAltZeroBandwidth;
     if (reset_rate) {
       current_sample_rate_hz = kAudioSampleRate96k;
-    }
-    if (bus_hook != nullptr) {
-      bus_hook(hooks.context);
     }
     if (hooks.on_stream_stop != nullptr) {
       hooks.on_stream_stop(hooks.context);
@@ -63,19 +77,12 @@ bool HandleSetInterface(uint8_t itf, uint8_t alt) noexcept {
     return true;
   case kAlt24BitPacked:
     g_state.current_alt = kAlt24BitPacked;
-    if (g_state.hooks.on_stream_start != nullptr) {
-      g_state.hooks.on_stream_start(g_state.hooks.context,
-                                    AudioFormat::kPcm24BitPacked,
-                                    g_state.current_sample_rate_hz);
-    }
+    g_state.NotifyStreamStart();
     return true;
   case kAlt16Bit:
     g_state.current_alt = kAlt16Bit;
     g_state.current_sample_rate_hz = kAudioSampleRate48k;
-    if (g_state.hooks.on_stream_start != nullptr) {
-      g_state.hooks.on_stream_start(
-          g_state.hooks.context, AudioFormat::kPcm16Bit, kAudioSampleRate48k);
-    }
+    g_state.NotifyStreamStart();
     return true;
   default:
     return false;
@@ -88,7 +95,7 @@ bool HandleCloseEndpoint(uint8_t itf) noexcept {
   }
   // Preserve current_sample_rate_hz across same-alt re-open; rate resets only
   // on explicit Alt 0, mount, or unmount.
-  g_state.ResetToZeroBandwidth(nullptr, false);
+  g_state.ResetToZeroBandwidth(false);
   return true;
 }
 
@@ -102,11 +109,8 @@ bool HandleSetSampleRate(uint32_t rate_hz) noexcept {
   }
   const bool rate_changed = (rate_hz != g_state.current_sample_rate_hz);
   g_state.current_sample_rate_hz = rate_hz;
-  if (rate_changed && g_state.current_alt == kAlt24BitPacked &&
-      g_state.hooks.on_stream_start != nullptr) {
-    g_state.hooks.on_stream_start(g_state.hooks.context,
-                                  AudioFormat::kPcm24BitPacked,
-                                  g_state.current_sample_rate_hz);
+  if (rate_changed && g_state.current_alt == kAlt24BitPacked) {
+    g_state.NotifyStreamStart();
   }
   return true;
 }
@@ -138,30 +142,21 @@ void HandleResume() noexcept {
   if (g_state.hooks.on_usb_resume != nullptr) {
     g_state.hooks.on_usb_resume(g_state.hooks.context);
   }
-  if (g_state.hooks.on_stream_start == nullptr) {
-    return;
-  }
-  switch (g_state.current_alt) {
-  case kAlt24BitPacked:
-    g_state.hooks.on_stream_start(g_state.hooks.context,
-                                  AudioFormat::kPcm24BitPacked,
-                                  g_state.current_sample_rate_hz);
-    break;
-  case kAlt16Bit:
-    g_state.hooks.on_stream_start(g_state.hooks.context, AudioFormat::kPcm16Bit,
-                                  g_state.current_sample_rate_hz);
-    break;
-  default:
-    break;
-  }
+  g_state.NotifyStreamStart();
 }
 
 void HandleMount() noexcept {
-  g_state.ResetToZeroBandwidth(g_state.hooks.on_usb_mount);
+  if (g_state.hooks.on_usb_mount != nullptr) {
+    g_state.hooks.on_usb_mount(g_state.hooks.context);
+  }
+  g_state.ResetToZeroBandwidth();
 }
 
 void HandleUnmount() noexcept {
-  g_state.ResetToZeroBandwidth(g_state.hooks.on_usb_unmount);
+  if (g_state.hooks.on_usb_unmount != nullptr) {
+    g_state.hooks.on_usb_unmount(g_state.hooks.context);
+  }
+  g_state.ResetToZeroBandwidth();
 }
 
 uint8_t GetCurrentAltSetting() noexcept { return g_state.current_alt; }

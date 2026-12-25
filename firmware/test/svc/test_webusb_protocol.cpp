@@ -90,8 +90,8 @@ DecodeAllFrames(std::span<const uint8_t> stream) {
     EXPECT_EQ(rem[1], kWebUsbMagic1);
     const uint8_t ver = rem[2];
     const auto op = static_cast<WebUsbOpcode>(rem[3]);
-    const uint16_t seq = webusb_detail::ReadLeU16(rem, 4U);
-    const uint16_t payload_len = webusb_detail::ReadLeU16(rem, 6U);
+    const uint16_t seq = dsp_codec::ReadLeU16(rem, 4U);
+    const uint16_t payload_len = dsp_codec::ReadLeU16(rem, 6U);
     EXPECT_LE(payload_len, kWebUsbMaxPayloadBytes);
     const size_t total_len =
         kWebUsbHeaderBytes + static_cast<size_t>(payload_len) + kWebUsbCrcBytes;
@@ -102,7 +102,7 @@ DecodeAllFrames(std::span<const uint8_t> stream) {
     const uint32_t expected_crc =
         ComputeCrc32(rem.subspan(0U, kWebUsbHeaderBytes + payload_len));
     const uint32_t actual_crc =
-        webusb_detail::ReadLeU32(rem, kWebUsbHeaderBytes + payload_len);
+        dsp_codec::ReadLeU32(rem, kWebUsbHeaderBytes + payload_len);
     EXPECT_EQ(actual_crc, expected_crc);
 
     DecodedFrame decoded{
@@ -135,9 +135,9 @@ MakeCanonBandWire(uint8_t type, uint16_t freq_hz, uint16_t q_x100,
   std::array<uint8_t, kWebUsbEqBandBytes> out{};
   out[0] = type;
   out[1] = 0U;
-  webusb_detail::WriteLeU16(out, 2U, freq_hz);
-  webusb_detail::WriteLeU16(out, 4U, q_x100);
-  webusb_detail::WriteLeI16(out, 6U, gain_x10);
+  dsp_codec::WriteLeU16(out, 2U, freq_hz);
+  dsp_codec::WriteLeU16(out, 4U, q_x100);
+  dsp_codec::WriteLeI16(out, 6U, gain_x10);
   return out;
 }
 
@@ -147,9 +147,9 @@ MakeSetEqBandWire(uint8_t band_idx, uint8_t type, uint16_t freq_hz,
   std::array<uint8_t, kWebUsbEqBandBytes> out{};
   out[0] = band_idx;
   out[1] = type;
-  webusb_detail::WriteLeU16(out, 2U, freq_hz);
-  webusb_detail::WriteLeU16(out, 4U, q_x100);
-  webusb_detail::WriteLeI16(out, 6U, gain_x10);
+  dsp_codec::WriteLeU16(out, 2U, freq_hz);
+  dsp_codec::WriteLeU16(out, 4U, q_x100);
+  dsp_codec::WriteLeI16(out, 6U, gain_x10);
   return out;
 }
 
@@ -161,7 +161,7 @@ MakeGlobalWire(uint8_t cf_code, uint8_t soft_clipper, uint8_t eq_enabled,
   out[1] = soft_clipper;
   out[2] = eq_enabled;
   out[3] = 0U;
-  webusb_detail::WriteLeI16(out, 4U, preamp_x10);
+  dsp_codec::WriteLeI16(out, 4U, preamp_x10);
   return out;
 }
 
@@ -253,23 +253,23 @@ TEST(WebUsbProtocolTest, GetInfoReturnsAllFieldsAndRejectsNonEmptyPayload) {
   const std::span<const uint8_t> p{rsp.payload};
   EXPECT_EQ(p[0], kWebUsbProtoVer);
   EXPECT_EQ(p[1], static_cast<uint8_t>(dsp::kMaxSvfEqBands));
-  EXPECT_EQ(webusb_detail::ReadLeU16(p, 2U), 0xA55AU);
+  EXPECT_EQ(dsp_codec::ReadLeU16(p, 2U), 0xA55AU);
   EXPECT_EQ(p[4], kWebUsbFwMajor);
   EXPECT_EQ(p[5], kWebUsbFwMinor);
   EXPECT_EQ(p[6], kWebUsbFwPatch);
   EXPECT_EQ(p[7], 0U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 8U), 96000U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 8U), 96000U);
   EXPECT_EQ(p[12], 1U);
   EXPECT_EQ(p[13], 0x3CU);
   EXPECT_EQ(p[14], 3U);
   EXPECT_EQ(p[15], 0U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 16U), 111111U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 20U), 22222U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 24U), 33333U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 28U), 2048U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 32U), 7U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 36U), 12U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(p, 40U), 4U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 16U), 111111U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 20U), 22222U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 24U), 33333U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 28U), 2048U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 32U), 7U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 36U), 12U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(p, 40U), 4U);
 
   // Also verify streaming == false -> 0U.
   transport.tx_log.clear();
@@ -308,15 +308,15 @@ TEST(WebUsbProtocolTest, GetDspConfigRoundTripsDefaultsAllPresetsAndBadLen) {
     EXPECT_EQ(rsp.payload[1], 0U);
     EXPECT_EQ(rsp.payload[2], 0U);
     EXPECT_EQ(rsp.payload[3], static_cast<uint8_t>(dsp::kMaxSvfEqBands));
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 4U), 0);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 6U), 0U);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 4U), 0);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 6U), 0U);
     for (size_t i = 0U; i < dsp::kMaxSvfEqBands; ++i) {
       const size_t off = 8U + (i * kWebUsbEqBandBytes);
       EXPECT_EQ(rsp.payload[off], 0U);
       EXPECT_EQ(rsp.payload[off + 1U], 0U);
-      EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, off + 2U), 1000U);
-      EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, off + 4U), 71U);
-      EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, off + 6U), 0);
+      EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, off + 2U), 1000U);
+      EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, off + 4U), 71U);
+      EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, off + 6U), 0);
     }
   }
 
@@ -360,15 +360,13 @@ TEST(WebUsbProtocolTest, GetDspConfigRoundTripsDefaultsAllPresetsAndBadLen) {
     EXPECT_EQ(rsp.payload[1], 1U);
     EXPECT_EQ(rsp.payload[2], 1U);
     EXPECT_EQ(rsp.payload[3], 10U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 4U), -35);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 4U), -35);
     for (size_t i = 0U; i < dsp::kMaxSvfEqBands; ++i) {
       const size_t off = 8U + (i * kWebUsbEqBandBytes);
       EXPECT_EQ(rsp.payload[off], static_cast<uint8_t>(band_types[i]));
-      EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, off + 2U),
-                50U + (i * 1000U));
-      EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, off + 4U),
-                50U + (i * 25U));
-      EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, off + 6U),
+      EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, off + 2U), 50U + (i * 1000U));
+      EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, off + 4U), 50U + (i * 25U));
+      EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, off + 6U),
                 -60 + static_cast<int16_t>(i * 15U));
     }
   }
@@ -411,7 +409,7 @@ TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
   req[1] = 1U;
   req[2] = 1U;
   req[3] = 10U;
-  webusb_detail::WriteLeI16(req, 4U, -45); // -4.5 dB
+  dsp_codec::WriteLeI16(req, 4U, -45); // -4.5 dB
   for (size_t i = 0U; i < dsp::kMaxSvfEqBands; ++i) {
     const auto band = MakeCanonBandWire(
         static_cast<uint8_t>(i % 6U), static_cast<uint16_t>(100U + (i * 500U)),
@@ -433,7 +431,7 @@ TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
     EXPECT_EQ(rsp.payload[1], 2U);
     EXPECT_EQ(rsp.payload[2], 1U);
     EXPECT_EQ(rsp.payload[3], 1U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), -45);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), -45);
 
     const auto &got = dsp.GetConfig();
     EXPECT_EQ(got.crossfeed, dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kCMoy));
@@ -452,7 +450,7 @@ TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
   clamp_req[1] = 7U;  // -> true
   clamp_req[2] = 0U;  // -> false
   clamp_req[3] = 99U;
-  webusb_detail::WriteLeI16(clamp_req, 4U, -500); // -> -240 (-24.0 dB)
+  dsp_codec::WriteLeI16(clamp_req, 4U, -500); // -> -240 (-24.0 dB)
 
   const auto b0 = MakeCanonBandWire(9U, 5U, 1U, -500); // 5, 10, 10, -240
   const auto b1 =
@@ -470,19 +468,19 @@ TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
     EXPECT_EQ(rsp.payload[1], 4U);
     EXPECT_EQ(rsp.payload[2], 1U);
     EXPECT_EQ(rsp.payload[3], 0U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), -240);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), -240);
 
     // Band 0 clamped low.
     EXPECT_EQ(rsp.payload[9], 5U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 11U), 10U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 13U), 10U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 15U), -240);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 11U), 10U);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 13U), 10U);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 15U), -240);
 
     // Band 1 clamped high.
     EXPECT_EQ(rsp.payload[17], 5U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 19U), 22000U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 21U), 2000U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 23U), 240);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 19U), 22000U);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 21U), 2000U);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 23U), 240);
 
     const auto &got = dsp.GetConfig();
     EXPECT_EQ(got.crossfeed,
@@ -498,14 +496,14 @@ TEST(WebUsbProtocolTest, SetDspConfigWritesClampsAndChecksLength) {
   }
 
   // Preamp upper clamp (+500 -> +60).
-  webusb_detail::WriteLeI16(clamp_req, 4U, 500);
+  dsp_codec::WriteLeI16(clamp_req, 4U, 500);
   transport.tx_log.clear();
   transport.rx_queue = MakeFrame(WebUsbOpcode::kSetDspConfig, 102U, clamp_req);
   svc.Poll(transport, dsp, info);
   {
     const auto rsp = DecodeSingleFrame(transport.tx_log);
     ASSERT_EQ(rsp.payload.size(), 1U + kWebUsbDspConfigBytes);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), 60);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), 60);
     EXPECT_FLOAT_EQ(dsp.GetConfig().eq.preamp_db, 6.0f);
   }
 
@@ -537,9 +535,9 @@ TEST(WebUsbProtocolTest, SetEqBandUpdatesClampsAndChecksArgsAndLength) {
     EXPECT_EQ(rsp.payload[0], static_cast<uint8_t>(WebUsbStatus::kOk));
     EXPECT_EQ(rsp.payload[1], 3U);
     EXPECT_EQ(rsp.payload[2], 2U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 3U), 120U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 5U), 71U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 7U), 45);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 3U), 120U);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 5U), 71U);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 7U), 45);
 
     const auto &b3 = dsp.GetConfig().eq.bands[3];
     EXPECT_EQ(b3.type, dsp::SvfFilterType::kLowShelf);
@@ -559,9 +557,9 @@ TEST(WebUsbProtocolTest, SetEqBandUpdatesClampsAndChecksArgsAndLength) {
     EXPECT_EQ(rsp.payload[0], static_cast<uint8_t>(WebUsbStatus::kOk));
     EXPECT_EQ(rsp.payload[1], 9U);
     EXPECT_EQ(rsp.payload[2], 5U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 3U), 10U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 5U), 10U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 7U), -240);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 3U), 10U);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 5U), 10U);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 7U), -240);
   }
 
   transport.tx_log.clear();
@@ -574,9 +572,9 @@ TEST(WebUsbProtocolTest, SetEqBandUpdatesClampsAndChecksArgsAndLength) {
     EXPECT_EQ(rsp.payload[0], static_cast<uint8_t>(WebUsbStatus::kOk));
     EXPECT_EQ(rsp.payload[1], 9U);
     EXPECT_EQ(rsp.payload[2], 1U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 3U), 22000U);
-    EXPECT_EQ(webusb_detail::ReadLeU16(rsp.payload, 5U), 2000U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 7U), 240);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 3U), 22000U);
+    EXPECT_EQ(dsp_codec::ReadLeU16(rsp.payload, 5U), 2000U);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 7U), 240);
   }
 
   // band_idx >= 10 returns kBadArg and leaves config unchanged.
@@ -621,7 +619,7 @@ TEST(WebUsbProtocolTest, SetGlobalUpdatesClampsAndChecksLength) {
     EXPECT_EQ(rsp.payload[2], 1U);
     EXPECT_EQ(rsp.payload[3], 1U);
     EXPECT_EQ(rsp.payload[4], 0U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), -65);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), -65);
 
     const auto &got = dsp.GetConfig();
     EXPECT_EQ(got.crossfeed,
@@ -642,7 +640,7 @@ TEST(WebUsbProtocolTest, SetGlobalUpdatesClampsAndChecksLength) {
     EXPECT_EQ(rsp.payload[1], 4U);
     EXPECT_EQ(rsp.payload[2], 0U);
     EXPECT_EQ(rsp.payload[3], 0U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), -240);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), -240);
     EXPECT_EQ(dsp.GetConfig().crossfeed,
               dsp::MakeBs2bPreset(dsp::CrossfeedPreset::kSpeakerItd));
     EXPECT_FLOAT_EQ(dsp.GetConfig().eq.preamp_db, -24.0f);
@@ -656,7 +654,7 @@ TEST(WebUsbProtocolTest, SetGlobalUpdatesClampsAndChecksLength) {
     const auto rsp = DecodeSingleFrame(transport.tx_log);
     ASSERT_EQ(rsp.payload.size(), 1U + kWebUsbGlobalBytes);
     EXPECT_EQ(rsp.payload[1], 1U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), 60);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), 60);
     EXPECT_FLOAT_EQ(dsp.GetConfig().eq.preamp_db, 6.0f);
   }
 
@@ -665,7 +663,7 @@ TEST(WebUsbProtocolTest, SetGlobalUpdatesClampsAndChecksLength) {
   custom_cfg.crossfeed =
       dsp::Bs2bParams{.enabled = true, .fcut_hz = 850.0f, .feed_db = 5.5f};
   std::array<uint8_t, kWebUsbGlobalBytes> encoded_globals{};
-  webusb_detail::EncodeGlobals(custom_cfg, encoded_globals);
+  dsp_codec::EncodeGlobals(custom_cfg, encoded_globals);
   EXPECT_EQ(encoded_globals[0], 0U);
 
   // Wrong payload lengths return kBadLen.
@@ -708,7 +706,7 @@ TEST(WebUsbProtocolTest, ResetDspRestoresDefaultsAndRejectsNonEmptyPayload) {
     EXPECT_EQ(rsp.payload[1], 0U);
     EXPECT_EQ(rsp.payload[2], 0U);
     EXPECT_EQ(rsp.payload[3], 0U);
-    EXPECT_EQ(webusb_detail::ReadLeI16(rsp.payload, 5U), 0);
+    EXPECT_EQ(dsp_codec::ReadLeI16(rsp.payload, 5U), 0);
     EXPECT_EQ(dsp.GetConfig(), dsp::DspConfig{});
   }
 
@@ -736,8 +734,8 @@ TEST(WebUsbProtocolTest, NvmSaveReturnsNotSupportedAndRejectsNonEmptyPayload) {
     ASSERT_EQ(rsp.payload.size(), kWebUsbNvmSaveRspBytes);
     EXPECT_EQ(rsp.payload[0],
               static_cast<uint8_t>(WebUsbStatus::kNotSupported));
-    EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 1U), 0U);
-    EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 5U), 0U);
+    EXPECT_EQ(dsp_codec::ReadLeU32(rsp.payload, 1U), 0U);
+    EXPECT_EQ(dsp_codec::ReadLeU32(rsp.payload, 5U), 0U);
   }
 
   transport.tx_log.clear();
@@ -822,8 +820,8 @@ TEST(WebUsbProtocolTest, NvmSaveWithCallbackForwardsStatusWritesAndErases) {
     EXPECT_EQ(rsp.seq, cases[i].seq);
     ASSERT_EQ(rsp.payload.size(), kWebUsbNvmSaveRspBytes);
     EXPECT_EQ(rsp.payload[0], static_cast<uint8_t>(cases[i].status));
-    EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 1U), cases[i].writes);
-    EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 5U), cases[i].erases);
+    EXPECT_EQ(dsp_codec::ReadLeU32(rsp.payload, 1U), cases[i].writes);
+    EXPECT_EQ(dsp_codec::ReadLeU32(rsp.payload, 5U), cases[i].erases);
     EXPECT_EQ(spy.call_count, static_cast<uint32_t>(i + 1U));
     EXPECT_EQ(spy.captured_cfg, custom_cfg);
   }
@@ -856,11 +854,11 @@ TEST(WebUsbProtocolTest, GetInfoReportsHasNvmFlagBit) {
   EXPECT_EQ(rsp.opcode, WebUsbOpcode::kGetInfo);
   EXPECT_EQ(rsp.seq, 520U);
   ASSERT_EQ(rsp.payload.size(), kWebUsbInfoPayloadBytes);
-  const uint16_t flags = webusb_detail::ReadLeU16(rsp.payload, 2U);
+  const uint16_t flags = dsp_codec::ReadLeU16(rsp.payload, 2U);
   EXPECT_NE(flags & kWebUsbFlagHasNvm, 0U);
   EXPECT_EQ(flags, kWebUsbFlagHasNvm);
-  EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 36U), 65U);
-  EXPECT_EQ(webusb_detail::ReadLeU32(rsp.payload, 40U), 2U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(rsp.payload, 36U), 65U);
+  EXPECT_EQ(dsp_codec::ReadLeU32(rsp.payload, 40U), 2U);
 }
 
 TEST(WebUsbProtocolTest, UnknownOpcodeReturnsUnknownOpStatus) {

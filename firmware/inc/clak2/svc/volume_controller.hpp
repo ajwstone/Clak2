@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 #include "clak2/common.hpp"
 #include "clak2/drv/pcm5122.hpp"
@@ -93,34 +94,13 @@ public:
       }
     }
 
-    uint8_t target_reg = drv::kVolumeMuteReg;
-    if (muted_) {
-      target_reg = drv::kVolumeMuteReg;
-      if (has_sent_volume_ && last_sent_reg_ == target_reg) {
-        last_update_ms_ = now_ms;
-        return false;
-      }
-    } else {
-      constexpr auto kUnityF = static_cast<float>(kUnityVolumeReg);
-      constexpr auto kMinF = static_cast<float>(kMinVolumeReg);
-      const float inv = 1.0f - smoothed_norm_;
-      const float mapped = std::lerp(kUnityF, kMinF, inv * inv);
-      const float clamped = std::clamp(mapped, kUnityF, kMinF);
-      if (has_sent_volume_ && last_sent_reg_ != drv::kVolumeMuteReg &&
-          std::fabs(clamped - static_cast<float>(last_sent_reg_)) <
-              kStepHysteresisRegs) {
-        last_update_ms_ = now_ms;
-        return false;
-      }
-      const auto floor_val = static_cast<uint8_t>(clamped);
-      const uint8_t round_up =
-          ((clamped - static_cast<float>(floor_val)) >= 0.5f) ? 1U : 0U;
-      target_reg = static_cast<uint8_t>(floor_val + round_up);
-      if (has_sent_volume_ && target_reg == last_sent_reg_) {
-        last_update_ms_ = now_ms;
-        return false;
-      }
+    const std::optional<uint8_t> target_opt = ComputeTargetRegister();
+    if (!target_opt.has_value() ||
+        (has_sent_volume_ && *target_opt == last_sent_reg_)) {
+      last_update_ms_ = now_ms;
+      return false;
     }
+    const uint8_t target_reg = *target_opt;
 
     const auto res = dac_.SetVolume(target_reg);
     last_update_ms_ = timer_.GetTickMs();
@@ -173,6 +153,26 @@ public:
   [[nodiscard]] bool HasSentVolume() const noexcept { return has_sent_volume_; }
 
 private:
+  [[nodiscard]] std::optional<uint8_t> ComputeTargetRegister() const noexcept {
+    if (muted_) {
+      return drv::kVolumeMuteReg;
+    }
+    constexpr auto kUnityF = static_cast<float>(kUnityVolumeReg);
+    constexpr auto kMinF = static_cast<float>(kMinVolumeReg);
+    const float inv = 1.0f - smoothed_norm_;
+    const float mapped = std::lerp(kUnityF, kMinF, inv * inv);
+    const float clamped = std::clamp(mapped, kUnityF, kMinF);
+    if (has_sent_volume_ && last_sent_reg_ != drv::kVolumeMuteReg &&
+        std::fabs(clamped - static_cast<float>(last_sent_reg_)) <
+            kStepHysteresisRegs) {
+      return std::nullopt;
+    }
+    const auto floor_val = static_cast<uint8_t>(clamped);
+    const uint8_t round_up =
+        ((clamped - static_cast<float>(floor_val)) >= 0.5f) ? 1U : 0U;
+    return static_cast<uint8_t>(floor_val + round_up);
+  }
+
   TDac &dac_;
   TAdc &adc_;
   TTimer &timer_;

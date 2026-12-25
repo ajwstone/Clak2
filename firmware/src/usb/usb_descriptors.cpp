@@ -712,6 +712,7 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
     return true;
   }
   if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_VENDOR &&
+      request->bmRequestType_bit.direction == TUSB_DIR_IN &&
       request->bRequest == clak2::usb::kVendorReqMsOs20 &&
       request->wIndex == 7U) {
     const auto desc = clak2::usb::GetMsOs20Descriptor();

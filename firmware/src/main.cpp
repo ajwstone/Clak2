@@ -21,6 +21,7 @@
 #include "clak2/target/stm32h7/dma.hpp"
 #include "clak2/target/stm32h7/fault_diag.hpp"
 #include "clak2/target/stm32h7/flash_nvm.hpp"
+#include "clak2/target/stm32h7/gpio_util.hpp"
 #include "clak2/target/stm32h7/lpuart.hpp"
 #include "clak2/target/stm32h7/nvic.hpp"
 #include "clak2/target/stm32h7/power.hpp"
@@ -205,7 +206,7 @@ extern "C" CLAK2_AXI_COLD int clak2_app_main() {
 
   // 2. Configure 122.88 MHz (VOS2) / 48 MHz PLL clock tree and safe boot GPIOs.
   Stm32H7Clock::InitializeSystemClocks();
-  Stm32H7Clock::InitializeSafeBootGpios();
+  clak2::target::stm32h7::gpio::InitializeSafeBootGpios();
   Stm32H7Diagnostics::EnableDebugFreeze();
   Stm32H7Diagnostics::EnableCycleCounter();
 
@@ -230,7 +231,7 @@ extern "C" CLAK2_AXI_COLD int clak2_app_main() {
   // read deterministic 96-bit UID, and initialize SystemManager (sets USB
   // serial & AudioSystemHooks) strictly before attaching USB D+ pull-up.
   LoadPersistedPresetOnBoot();
-  const auto uid = Stm32H7Clock::ReadUid();
+  const auto uid = Stm32H7Diagnostics::ReadUid();
   g_app.system.Initialize(uid.w0);
 
   // 7. Initialize USB_OTG_HS embedded FS PHY (OTG_HS_IRQn Prio 1 before tusb).

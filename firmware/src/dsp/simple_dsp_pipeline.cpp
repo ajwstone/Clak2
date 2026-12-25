@@ -14,38 +14,18 @@ namespace clak2::dsp {
 
 namespace {
 
-[[nodiscard]] constexpr StereoFrame ScaleFrame(StereoFrame frame,
-                                               float scale) noexcept {
-  return StereoFrame{
-      .l = frame.l * scale,
-      .r = frame.r * scale,
-  };
-}
-
 CLAK2_NOINLINE void ConcealUnderrun(std::span<StereoFrame> frames,
                                     size_t clamped_valid, size_t target_frames,
                                     StereoFrame &last_output_frame,
                                     bool &in_underrun) noexcept {
   if (clamped_valid > 0U) {
-    ApplyLinearTaperZeroConceal(frames, clamped_valid, target_frames,
-                                SimpleDspPipeline::kUnderrunTaperFrames);
+    ApplyLinearTaperZeroConcealFromAnchor(
+        frames, clamped_valid, frames[clamped_valid - 1U],
+        SimpleDspPipeline::kUnderrunTaperFrames);
   } else if (!in_underrun &&
              (last_output_frame.l != 0.0f || last_output_frame.r != 0.0f)) {
-    const size_t taper_count =
-        std::min(SimpleDspPipeline::kUnderrunTaperFrames, target_frames);
-    const float inv_den = 1.0f / static_cast<float>(taper_count + 1U);
-#ifdef __clang__
-#pragma clang loop unroll(disable)
-#endif
-    for (size_t k = 0U; k < taper_count; ++k) {
-      const float w = static_cast<float>(taper_count - k) * inv_den;
-      frames[k] = ScaleFrame(last_output_frame, w);
-    }
-    if (taper_count < target_frames) {
-      std::ranges::fill(
-          frames.subspan(taper_count, target_frames - taper_count),
-          StereoFrame{});
-    }
+    ApplyLinearTaperZeroConcealFromAnchor(
+        frames, 0U, last_output_frame, SimpleDspPipeline::kUnderrunTaperFrames);
   } else {
     std::ranges::fill(frames, StereoFrame{});
   }

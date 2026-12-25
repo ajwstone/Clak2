@@ -150,19 +150,38 @@ CLAK2_AXI_COLD bool Stm32H7FlashNvm::ReadWord128Safe(
   return true;
 }
 
-CLAK2_AXI_COLD bool Stm32H7FlashNvm::ProgramWord128(
-    uint8_t sector_idx, size_t byte_offset,
-    std::span<const uint8_t, pal::kNvmWordBytes> data) noexcept {
-  if (!IsValidWordOffset(sector_idx, byte_offset)) {
-    return false;
-  }
+namespace {
+
+template <typename OpFn>
+CLAK2_AXI_COLD bool ExecuteBank1FlashOp(uint32_t cr1_clear_mask,
+                                        OpFn &&op) noexcept {
   if (!WaitFlashNotQueued()) {
     return false;
   }
 
-  // Clear PGSERR/INCERR before programming; latched errors block new writes.
+  // Clear PGSERR/INCERR before modifying Bank 1; latched errors block ops.
   ClearFlashFlags(kFlashClearAllMask);
   if (!UnlockFlashBank1()) {
+    return false;
+  }
+
+  op();
+
+  const bool finished = WaitFlashNotQueued();
+  const uint32_t sr = FLASH->SR1;
+  FLASH->CR1 = FLASH->CR1 & ~cr1_clear_mask;
+  ClearFlashFlags(kFlashClearAllMask);
+  LockFlashBank1();
+
+  return finished && ((sr & kFlashErrorMask) == 0U);
+}
+
+} // namespace
+
+CLAK2_AXI_COLD bool Stm32H7FlashNvm::ProgramWord128(
+    uint8_t sector_idx, size_t byte_offset,
+    std::span<const uint8_t, pal::kNvmWordBytes> data) noexcept {
+  if (!IsValidWordOffset(sector_idx, byte_offset)) {
     return false;
   }
 
@@ -176,28 +195,24 @@ CLAK2_AXI_COLD bool Stm32H7FlashNvm::ProgramWord128(
   auto *dst = reinterpret_cast<volatile uint32_t *>(
       WordAddress(sector_idx, byte_offset));
 
-  const uint32_t cr_pg =
-      (FLASH->CR1 & ~(FLASH_CR_SER | FLASH_CR_BER)) | FLASH_CR_PG;
-  FLASH->CR1 = cr_pg;
-  InstructionSyncBarrier();
-  DataSyncBarrier();
+  const bool ok = ExecuteBank1FlashOp(FLASH_CR_PG, [&]() noexcept {
+    const uint32_t cr_pg =
+        (FLASH->CR1 & ~(FLASH_CR_SER | FLASH_CR_BER)) | FLASH_CR_PG;
+    FLASH->CR1 = cr_pg;
+    InstructionSyncBarrier();
+    DataSyncBarrier();
 
-  // Four sequential 32-bit stores fill the 128-bit AXI write buffer and
-  // auto-trigger Flash programming (no FLASH_CR_FW required).
-  dst[0] = expected[0];
-  dst[1] = expected[1];
-  dst[2] = expected[2];
-  dst[3] = expected[3];
-  InstructionSyncBarrier();
-  DataSyncBarrier();
+    // Four sequential 32-bit stores fill the 128-bit AXI write buffer and
+    // auto-trigger Flash programming (no FLASH_CR_FW required).
+    dst[0] = expected[0];
+    dst[1] = expected[1];
+    dst[2] = expected[2];
+    dst[3] = expected[3];
+    InstructionSyncBarrier();
+    DataSyncBarrier();
+  });
 
-  const bool finished = WaitFlashNotQueued();
-  const uint32_t sr = FLASH->SR1;
-  FLASH->CR1 = FLASH->CR1 & ~FLASH_CR_PG;
-  ClearFlashFlags(kFlashClearAllMask);
-  LockFlashBank1();
-
-  if (!finished || (sr & kFlashErrorMask) != 0U) {
+  if (!ok) {
     return false;
   }
 
@@ -210,31 +225,17 @@ CLAK2_AXI_COLD bool Stm32H7FlashNvm::EraseSector(uint8_t sector_idx) noexcept {
   if (sector_idx >= pal::kNvmSectorCount) {
     return false;
   }
-  if (!WaitFlashNotQueued()) {
-    return false;
-  }
-
-  ClearFlashFlags(kFlashClearAllMask);
-  if (!UnlockFlashBank1()) {
-    return false;
-  }
 
   const auto hw_sector = static_cast<uint32_t>(pal::kNvmFirstSector) +
                          static_cast<uint32_t>(sector_idx);
-  const uint32_t cr_base =
-      FLASH->CR1 & ~(FLASH_CR_PG | FLASH_CR_BER | FLASH_CR_SNB_Msk);
-  FLASH->CR1 = cr_base | FLASH_CR_SER | (hw_sector << FLASH_CR_SNB_Pos);
-  FLASH->CR1 =
-      cr_base | FLASH_CR_SER | (hw_sector << FLASH_CR_SNB_Pos) | FLASH_CR_START;
-  DataSyncBarrier();
-
-  const bool finished = WaitFlashNotQueued();
-  const uint32_t sr = FLASH->SR1;
-  FLASH->CR1 = FLASH->CR1 & ~(FLASH_CR_SER | FLASH_CR_SNB_Msk);
-  ClearFlashFlags(kFlashClearAllMask);
-  LockFlashBank1();
-
-  return finished && ((sr & kFlashErrorMask) == 0U);
+  return ExecuteBank1FlashOp(FLASH_CR_SER | FLASH_CR_SNB_Msk, [&]() noexcept {
+    const uint32_t cr_base =
+        FLASH->CR1 & ~(FLASH_CR_PG | FLASH_CR_BER | FLASH_CR_SNB_Msk);
+    FLASH->CR1 = cr_base | FLASH_CR_SER | (hw_sector << FLASH_CR_SNB_Pos);
+    FLASH->CR1 = cr_base | FLASH_CR_SER | (hw_sector << FLASH_CR_SNB_Pos) |
+                 FLASH_CR_START;
+    DataSyncBarrier();
+  });
 }
 
 #else

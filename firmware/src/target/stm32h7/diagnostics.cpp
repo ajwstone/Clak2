@@ -86,4 +86,24 @@ FaultDiagnostics Stm32H7Diagnostics::ReadFaultDiagnostics() noexcept {
   return out;
 }
 
+Uid96 Stm32H7Diagnostics::ReadUid() noexcept {
+  if constexpr (kIsArmTarget) {
+#if CLAK2_ARM_TARGET
+    const volatile auto *uid =
+        reinterpret_cast<const volatile uint32_t *>(UID_BASE);
+    return Uid96{
+        .w0 = uid[0],
+        .w1 = uid[1],
+        .w2 = uid[2],
+    };
+#endif
+  } else {
+    return Uid96{
+        .w0 = 0x434C414BU,
+        .w1 = 0x32563230U,
+        .w2 = 0x00000001U,
+    };
+  }
+}
+
 } // namespace clak2::target::stm32h7

@@ -47,6 +47,16 @@ ComputeIsolatedIsrCycles(uint32_t start_cyc, uint32_t end_cyc,
                                           : 0U;
 }
 
+/// @brief 96-bit STM32 device unique identifier.
+struct Uid96 {
+  uint32_t w0{0U};
+  uint32_t w1{0U};
+  uint32_t w2{0U};
+
+  [[nodiscard]] constexpr bool
+  operator==(const Uid96 &) const noexcept = default;
+};
+
 /// @brief Static-only STM32H7B0 runtime diagnostics backend.
 class Stm32H7Diagnostics {
 public:
@@ -80,6 +90,10 @@ public:
 
   /// @brief Reads `.noinit` warm-reset fault diagnostics into a plain value.
   [[nodiscard]] static FaultDiagnostics ReadFaultDiagnostics() noexcept;
+
+  /// @brief Reads the 96-bit unique device ID from `UID_BASE` (or deterministic
+  /// host stub).
+  [[nodiscard]] static Uid96 ReadUid() noexcept;
 };
 
 /// @brief Lock-free tracker for Priority-1 USB and Priority-2 DMA ISR cycle

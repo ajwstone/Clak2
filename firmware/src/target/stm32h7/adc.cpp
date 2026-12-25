@@ -10,7 +10,6 @@
 
 #if CLAK2_ARM_TARGET
 #include "clak2/pal/nvic.hpp"
-#include "clak2/target/stm32h7/gpio_util.hpp"
 #include "stm32h7xx_ll_adc.h"
 #include "stm32h7xx_ll_bus.h"
 #include "stm32h7xx_ll_dma.h"
@@ -85,9 +84,8 @@ void EnableAdcClocksAndPins() noexcept {
   (void)LL_AHB4_GRP1_IsEnabledClock(LL_AHB4_GRP1_PERIPH_GPIOB);
   DataSyncBarrier();
 
-  gpio::ConfigureAnalogPin(GPIOB, LL_GPIO_PIN_0);
-  gpio::ConfigureAnalogPin(GPIOC, LL_GPIO_PIN_4);
-
+  // PB0/PC4 analog modes are configured once by
+  // gpio::InitializeSafeBootGpios().
   LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_OPAMP);
   (void)LL_APB1_GRP2_IsEnabledClock(LL_APB1_GRP2_PERIPH_OPAMP);
 

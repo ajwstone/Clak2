@@ -75,8 +75,8 @@ public:
     hooks.on_stream_stop = &HandleStreamStopHook;
     hooks.on_host_mute = &HandleHostMuteHook;
     hooks.on_usb_suspend = &HandleUsbSuspendHook;
-    hooks.on_usb_resume = &HandleUsbResumeHook;
-    hooks.on_usb_mount = &HandleUsbMountHook;
+    hooks.on_usb_resume = &HandleUsbResumeOrMountHook;
+    hooks.on_usb_mount = &HandleUsbResumeOrMountHook;
     hooks.on_usb_unmount = &HandleUsbUnmountHook;
     usb::RegisterAudioSystemHooks(hooks);
 
@@ -143,7 +143,7 @@ public:
   /// @brief Race-free WFE sleep eligibility check under BASEPRI = 0x10.
   [[nodiscard]] bool CanEnterSleep() const noexcept {
     const pal::ScopedUsbBasepriLock<typename TPlatform::Nvic> lock{};
-    return IsIdleLocked();
+    return IsIdle();
   }
 
   /// @brief Checks idle state under BASEPRI = 0x10, restores BASEPRI = 0 so
@@ -154,7 +154,7 @@ public:
   [[nodiscard]] bool EnterSleepIfIdle() const noexcept {
     {
       const pal::ScopedUsbBasepriLock<typename TPlatform::Nvic> lock{};
-      if (!IsIdleLocked()) {
+      if (!IsIdle()) {
         return false;
       }
     }
@@ -229,7 +229,7 @@ private:
            pending_.suspend || pending_.resume;
   }
 
-  [[nodiscard]] bool IsIdleLocked() const noexcept {
+  [[nodiscard]] bool IsIdle() const noexcept {
     return !usb_device_.IsEventReady() && !HasActionablePendingEvents() &&
            !audio_.NeedsRecovery();
   }
@@ -252,18 +252,6 @@ private:
     const bool do_suspend = std::exchange(pending_.suspend, false);
     const bool do_resume = std::exchange(pending_.resume, false);
 
-    bool do_start = false;
-    AudioFormat start_fmt = AudioFormat::kPcm24BitPacked;
-    uint32_t start_rate = kAudioSampleRate96k;
-    if (power_fsm_.IsFaulted() || dac_init_retries_ >= kMaxDacInitRetries) {
-      pending_.start = false;
-    } else if (!do_suspend && !usb_suspended_ && ready_to_start &&
-               std::exchange(pending_.start, false)) {
-      do_start = true;
-      start_fmt = pending_.format;
-      start_rate = pending_.rate_hz;
-    }
-
     if (do_suspend && !power_fsm_.IsFaulted()) {
       if (audio_.IsStreaming()) {
         audio_.StopStream(power_fsm_);
@@ -285,8 +273,14 @@ private:
     if (do_mute) {
       power_fsm_.SetHostMute(mute_val);
     }
-    if (do_start && !usb_suspended_) {
-      (void)audio_.StartStream(start_fmt, start_rate, power_fsm_);
+
+    if (power_fsm_.IsFaulted() || dac_init_retries_ >= kMaxDacInitRetries) {
+      pending_.start = false;
+      return;
+    }
+    if (!usb_suspended_ && ready_to_start &&
+        std::exchange(pending_.start, false)) {
+      (void)audio_.StartStream(pending_.format, pending_.rate_hz, power_fsm_);
     }
   }
 
@@ -318,13 +312,7 @@ private:
     self->pending_.suspend = true;
   }
 
-  static void HandleUsbResumeHook(void *ctx) noexcept {
-    auto *self = static_cast<SystemManager *>(ctx);
-    self->pending_.suspend = false;
-    self->pending_.resume = true;
-  }
-
-  static void HandleUsbMountHook(void *ctx) noexcept {
+  static void HandleUsbResumeOrMountHook(void *ctx) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.suspend = false;
     self->pending_.resume = true;

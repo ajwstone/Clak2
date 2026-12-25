@@ -193,7 +193,7 @@ static_assert(pal::FlashNvmDriver<MockFlashNvm>);
 BuildRawRecordForConfig(uint32_t seq, uint32_t erase_count,
                         const dsp::DspConfig &cfg) noexcept {
   std::array<uint8_t, kWebUsbDspConfigBytes> wire{};
-  webusb_detail::EncodeDspConfig(cfg, wire);
+  dsp_codec::EncodeDspConfig(cfg, wire);
   std::array<uint8_t, kNvmRecordBytes> rec{};
   nvm_detail::BuildRecord(rec, seq, erase_count, wire);
   return rec;

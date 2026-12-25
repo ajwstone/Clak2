@@ -46,7 +46,13 @@ static_assert(LL_GPIO_PIN_13 == bsp::pins::kSai2SckA.Mask());
 static_assert(LL_GPIO_PIN_0 == bsp::pins::kSai2MclkA.Mask());
 
 constexpr uint32_t kMaxSaiDisableWaitLoops = 100'000U;
-constexpr uint32_t kAllSaiClearFlags = 0x77UL; // keep reserved bit 3 clear
+constexpr uint32_t kAllSaiClearFlags =
+    SAI_xCLRFR_COVRUDR | SAI_xCLRFR_CMUTEDET | SAI_xCLRFR_CWCKCFG |
+    SAI_xCLRFR_CCNRDY | SAI_xCLRFR_CAFSDET |
+    SAI_xCLRFR_CLFSDET; // keep reserved bit 3 (CFREQ) clear
+static_assert(kAllSaiClearFlags == 0x77UL,
+              "SAI2 CLRFR mask must clear all error flags except CFREQ");
+constexpr uint32_t kSaiSlot0And1Mask = 0x3UL;
 #endif
 
 } // namespace
@@ -125,8 +131,8 @@ Stm32H7Sai2Tx::ConfigureMasterTx(const pal::SaiAudioConfig &cfg) noexcept {
     SAI2_Block_A->FRCR = kFrcr;
 
     // FBOFF=0, SLOTSZ=00 (32-bit), 2 slots (NBSLOT=1), slots 0..1 enabled.
-    constexpr uint32_t kSlotr =
-        (1UL << SAI_xSLOTR_NBSLOT_Pos) | (0x3UL << SAI_xSLOTR_SLOTEN_Pos);
+    constexpr uint32_t kSlotr = (1UL << SAI_xSLOTR_NBSLOT_Pos) |
+                                (kSaiSlot0And1Mask << SAI_xSLOTR_SLOTEN_Pos);
     SAI2_Block_A->SLOTR = kSlotr;
 
     SAI2_Block_A->IMR = SAI_xIMR_OVRUDRIE | SAI_xIMR_WCKCFGIE;

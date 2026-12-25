@@ -296,6 +296,40 @@ static_assert(PcmInputFormatter<Pcm16BitInputFormatter>);
 static_assert(PcmInputFormatter<Pcm24BitPackedInputFormatter>);
 static_assert(PcmOutputFormatter<I2sQ31OutputFormatter>);
 
+/// @brief Applies linear taper ramp-down from an explicit `anchor` frame
+/// starting at `start_frame`, followed by zero-fill concealment.
+inline constexpr void
+ApplyLinearTaperZeroConcealFromAnchor(std::span<StereoFrame> frames,
+                                      size_t start_frame, StereoFrame anchor,
+                                      size_t taper_frames) noexcept {
+  if (start_frame >= frames.size()) {
+    return;
+  }
+  if (taper_frames > 0U) {
+    const size_t taper_count =
+        std::min(taper_frames, frames.size() - start_frame);
+    const float inv_den = 1.0f / static_cast<float>(taper_count + 1U);
+
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
+    for (size_t k = 0; k < taper_count; ++k) {
+      const float w = static_cast<float>(taper_count - k) * inv_den;
+      frames[start_frame + k] = StereoFrame{
+          .l = anchor.l * w,
+          .r = anchor.r * w,
+      };
+    }
+
+    const size_t remaining_start = start_frame + taper_count;
+    if (remaining_start < frames.size()) {
+      std::ranges::fill(frames.subspan(remaining_start), StereoFrame{});
+    }
+  } else {
+    std::ranges::fill(frames.subspan(start_frame), StereoFrame{});
+  }
+}
+
 /// @brief Applies linear taper ramp-down and zero-fill concealment to a
 /// StereoFrame buffer.
 inline constexpr void
@@ -307,33 +341,12 @@ ApplyLinearTaperZeroConceal(std::span<StereoFrame> frames,
     return;
   }
 
+  const std::span<StereoFrame> target = frames.subspan(0U, end_frame);
   if (taper_frames > 0 && available_frames > 0) {
-    const StereoFrame last = frames[available_frames - 1U];
-    const size_t taper_count =
-        std::min(taper_frames, end_frame - available_frames);
-    const float inv_den = 1.0f / static_cast<float>(taper_count + 1U);
-
-#ifdef __clang__
-#pragma clang loop unroll(disable)
-#endif
-    for (size_t k = 0; k < taper_count; ++k) {
-      const float w = static_cast<float>(taper_count - k) * inv_den;
-      frames[available_frames + k] = StereoFrame{
-          .l = last.l * w,
-          .r = last.r * w,
-      };
-    }
-
-    const size_t remaining_start = available_frames + taper_count;
-    if (remaining_start < end_frame) {
-      std::ranges::fill(
-          frames.subspan(remaining_start, end_frame - remaining_start),
-          StereoFrame{});
-    }
+    ApplyLinearTaperZeroConcealFromAnchor(
+        target, available_frames, target[available_frames - 1U], taper_frames);
   } else {
-    std::ranges::fill(
-        frames.subspan(available_frames, end_frame - available_frames),
-        StereoFrame{});
+    std::ranges::fill(target.subspan(available_frames), StereoFrame{});
   }
 }
 
