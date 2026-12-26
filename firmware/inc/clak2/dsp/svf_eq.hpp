@@ -10,7 +10,6 @@
 
 #include "clak2/common.hpp"
 #include "clak2/dsp/fast_math.hpp"
-#include "clak2/platform.hpp"
 
 namespace clak2::dsp {
 
@@ -73,7 +72,7 @@ template <size_t MaxBands = kMaxSvfEqBands> struct SvfEqCoeffs {
 
 /// @brief Computes Andrew Simper's Linear Trapezoidal Integrated ZDF SVF
 /// coefficients in single-precision float. Zero division runs in the audio ISR.
-[[nodiscard]] CLAK2_AXI_COLD inline SvfBandCoeffs
+[[nodiscard]] inline SvfBandCoeffs
 ComputeSvfBandCoeffs(const SvfBandParams &p, float sample_rate_hz) noexcept {
   if (p.type == SvfFilterType::kBypass ||
       !fast_math::is_finite(sample_rate_hz) || sample_rate_hz <= 0.0f) {

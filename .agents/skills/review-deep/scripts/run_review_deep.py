@@ -121,7 +121,7 @@ Closed-Set Manifest (15 files):
 
 Tasks:
 - Audit preemption (`Prio 0 COMP_IRQn` -> `Prio 1 OTG_HS_IRQn` -> `Prio 2 DMA1_Stream1/SAI2` -> `Prio 3 DTS_IRQn` -> `Prio 4 SysTick` -> `Prio 5 DMA1_Stream0` -> `Superloop`), 8-region MPU (`ConfigureMpu8Regions()`), `BASEPRI=0x10` / `0x20`, `__WFE()` release, and `firmware/docs/architecture_map.md` Section 3 completeness.
-- Score Hostile FMEA Scenarios 1 (Cold Boot / USB Suspend > 500 ms `IWDG1`), 2 (Rail brownout `< 1 us` `COMP_IRQHandler` & disarm ordering), 5 (Stuck `SPI2` / unresponsive `PCM5122`), 7 (`DMA1` `TE`/`DME`/`FE` & `SAI2` `OVRUDR`/`WCKCFG` recovery cap), 8 (`HardFault`/`BusFault`/`UsageFault`/`MemManage` `SHCSR=0x00070000`, `DTCM_EMERGENCY`, `.noinit`), and 9 (Live Flash NVM erase/program from `AXISRAM_RX`, guarded `KEYR1`, `FLASH_SR_QW`, `PresetNvmStore` ping-pong commit-last, boot-only `BFHFNMIGN+FAULTMASK=1` torn ECC recovery before `BeginRailStartup()`/`ArmComparators()`, zero audio underruns during live `NVM_SAVE`).
+- Score Hostile FMEA Scenarios 1 (Cold Boot / USB Suspend > 500 ms `IWDG1`), 2 (Rail brownout `< 1 us` `COMP_IRQHandler` & disarm ordering), 5 (Stuck `SPI2` / unresponsive `PCM5122`), 7 (`DMA1` `TE`/`DME`/`FE` & `SAI2` `OVRUDR`/`WCKCFG` recovery cap), 8 (`HardFault`/`BusFault`/`UsageFault`/`MemManage` `SHCSR=0x00070000`, `DTCM_EMERGENCY`, `.noinit`), and 9 (Live Flash NVM erase/program from ITCM, guarded `KEYR1`, `FLASH_SR_QW`, `PresetNvmStore` ping-pong commit-last, boot-only `BFHFNMIGN+FAULTMASK=1` torn ECC recovery before `BeginRailStartup()`/`ArmComparators()`, zero audio underruns during live `NVM_SAVE`).
 """,
     },
     {

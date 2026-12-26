@@ -207,7 +207,7 @@ struct AppRuntime {
 
 AppRuntime g_app{};
 
-CLAK2_AXI_COLD void LoadPersistedPresetOnBoot() noexcept {
+void LoadPersistedPresetOnBoot() noexcept {
   clak2::dsp::DspConfig persisted_cfg{};
   if (g_app.preset_store.Load(persisted_cfg)) {
     g_app.system.GetAudioController().GetDspPipeline().SetConfig(persisted_cfg);
@@ -216,7 +216,7 @@ CLAK2_AXI_COLD void LoadPersistedPresetOnBoot() noexcept {
 
 } // namespace
 
-extern "C" CLAK2_AXI_COLD int clak2_app_main() {
+extern "C" int clak2_app_main() {
   // 1. Configure 4-bit preemption NVIC priority grouping (0 subpriority bits).
   Stm32H7Nvic::ConfigureGrouping();
 

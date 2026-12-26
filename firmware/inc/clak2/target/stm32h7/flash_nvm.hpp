@@ -13,8 +13,8 @@ namespace clak2::target::stm32h7 {
 
 /// @brief Non-copyable driver operating on reserved NVM Flash Sectors 14-15
 /// (0x0801C000..0x0801FFFF, MPU Region 7 Normal Non-Cacheable RW XN).
-/// Hardware methods execute from AXISRAM_RX so zero Flash fetches occur during
-/// erase or 128-bit program operations.
+/// Hardware methods execute from zero-wait ITCM so zero Flash fetches occur
+/// during erase or 128-bit program operations.
 class Stm32H7FlashNvm {
 public:
   constexpr Stm32H7FlashNvm() noexcept = default;

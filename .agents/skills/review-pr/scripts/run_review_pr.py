@@ -21,7 +21,7 @@ SHARED_RUBRIC_PREFIX = """You are a stateless Goldfish embedded firmware auditor
 Tier 0 deterministic gates (`cd firmware && ./scripts/verify_compliance.sh` — 10/10 checks: zero heap, FPU, math flags, clang-format, Host + ASan/UBSan tests, modernization scanner + host/ARM clang-tidy, ARM Full LTO Release build, `verify_elf.py` Layer 2 ELF codegen/placement/VFP/`.stack_sizes` depth, `check_coverage.py` >=95% line / >=80% branch host coverage, and Check 10 WebUSB Node unit tests) have ALREADY passed. Do NOT waste tokens re-auditing Layer 1/2 codegen, formatting, or syntax.
 
 Audit Rules:
-1. Focus 100% on Layer 3 (LDO/VOS2 ExitRun0Mode before RAM writes, AHBSRAM1/2EN before zeroing `.dma_buffers`, 8-region MPU `ConfigureMpu8Regions()` before I/D-Cache, `AXISRAM_RX`/`DTCM_RO`/`FLASH_NVM` placement, `SCB->SHCSR`, rail sequencing, `SAI2` `MCKDIV=4/2` & disable `SAIEN` before `DMAEN`, ISR error flag clears, `BASEPRI` / `__WFE()` sleep, `Stm32H7FlashNvm` Bank 1 Sectors 14–15 `AXISRAM_RX` execution & boot-only `BFHFNMIGN+FAULTMASK`, atomic/IRQ preemption races), Layer 4 (direct line-by-line cross-check against ST LL or TinyUSB `0.21.0` DWC2/Audio/Vendor source), and Layer 5 (power/clock-aware mock constraints and fault-injection test coverage).
+1. Focus 100% on Layer 3 (LDO/VOS2 ExitRun0Mode before RAM writes, AHBSRAM1/2EN before zeroing `.dma_buffers`, 8-region MPU `ConfigureMpu8Regions()` before I/D-Cache, pure-ITCM Region 5/`DTCM_RO`/`FLASH_NVM` placement, `SCB->SHCSR`, rail sequencing, `SAI2` `MCKDIV=4/2` & disable `SAIEN` before `DMAEN`, ISR error flag clears, `BASEPRI` / `__WFE()` sleep, `Stm32H7FlashNvm` Bank 1 Sectors 14–15 ITCM execution & boot-only `BFHFNMIGN+FAULTMASK`, atomic/IRQ preemption races), Layer 4 (direct line-by-line cross-check against ST LL or TinyUSB `0.21.0` DWC2/Audio/Vendor source), and Layer 5 (power/clock-aware mock constraints and fault-injection test coverage).
 2. Spec-Laundering Guard: If `git diff` modifies `firmware/docs/reqs.md` or `firmware/docs/bench_verification.md`, audit every changed `[REQ-*]` / acceptance criterion against `python3 firmware/scripts/query_hardware_docs.py` (`RM0455`, `DS13196`, `PM0253`, `PCM5122`) and flag unapproved requirement softening as Gate 1 `FAIL`.
 3. Cite exact `file:line` and register/symbol names for every claim.
 4. Keep `PASS` evidence <= 15 words per file; emit full root-cause and C++23 fix ONLY for objective `FAIL` defects, and Gate 2 proposals ONLY when saving measurable RAM/Flash/ITCM or eliminating a bug class.
@@ -38,7 +38,7 @@ SHARD_SPECS = {
             "`firmware/src/target/stm32h7/*` (including `flash_nvm.cpp`, `lpuart.cpp`, `adc.cpp`, `startup.cpp`), "
             "`firmware/test/pal/*`, `firmware/test/hw/*`, `firmware/test/mocks/*`.\n"
             "- Mandatory Vendor & Reference Cross-Check: Read `.agents/skills/clak2-hardware-register-audit/SKILL.md` "
-            "for the authoritative STM32H7B0VBT6 register/quirk checklist (8-region MPU, `AXISRAM_RX`/`DTCM_RO`/`FLASH_NVM`, "
+            "for the authoritative STM32H7B0VBT6 register/quirk checklist (8-region MPU, pure-ITCM Region 5/`DTCM_RO`/`FLASH_NVM`, "
             "`ADC_VER_V5_3` `/2` -> `6.0 MHz` + `LL_ADC_BOOST_MODE_6MHZ25`, `LPUART1` TX+RX sticky `ORE`/`FE`/`NE` clear, "
             "Bank 1 Flash NVM guarded `KEYR1`/`FLASH_SR_QW`/128-bit auto-trigger/boot-only `BFHFNMIGN+FAULTMASK`), "
             "cross-read `firmware/src/target/stm32h7/*` against `firmware/ext/stm32h7xx-hal-driver/Inc/*` and "

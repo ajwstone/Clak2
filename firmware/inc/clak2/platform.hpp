@@ -46,14 +46,6 @@
 #define CLAK2_DMA_BUFFER alignas(32)
 #endif
 
-// Cold, non-ISR code relocated from Flash into write-protected AXISRAM_RX so
-// zero Flash reads/fetches occur after boot (prevents stalls during NVM ops).
-#if CLAK2_ARM_TARGET && (defined(__GNUC__) || defined(__clang__))
-#define CLAK2_AXI_COLD [[gnu::section(".axi_text"), gnu::noinline]]
-#else
-#define CLAK2_AXI_COLD
-#endif
-
 // Prevent loop-idiom recognition from replacing bare-metal startup .bss/.data
 // and stack-paint loops with libc memset/memcpy/__aeabi_* calls.
 #ifdef __clang__

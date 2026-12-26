@@ -99,8 +99,6 @@ EXCEPTION_FRAME_BYTES = 104
 
 MAX_FLASH_BYTES = 114688
 MAX_ITCM_BYTES = 65536
-MAX_AXI_RX_BYTES = 65536
-AXISRAM_RX_ADDR = 0x24000000
 MAX_DTCM_RO_BYTES = 8192
 DTCM_RO_ADDR = 0x2001C000
 MAX_DTCM_STATIC_BYTES = 105472
@@ -229,7 +227,6 @@ def _verify_sections_and_placement(
         sec_size(".isr_vector")
         + sec_size(".boot_text")
         + sec_size(".itcm_text")
-        + sec_size(".axi_text")
         + sec_size(".rodata")
         + sec_size(".preinit_array")
         + sec_size(".init_array")
@@ -237,7 +234,6 @@ def _verify_sections_and_placement(
         + sec_size(".data")
     )
     itcm_used = sec_size(".itcm_vector") + sec_size(".itcm_text")
-    axi_rx_used = sec_size(".axi_text")
     dtcm_ro_used = sec_size(".rodata")
     dtcm_static_used = sec_size(".data") + sec_size(".bss")
 
@@ -245,13 +241,9 @@ def _verify_sections_and_placement(
         errors.append(f"Flash usage ({flash_used} B) exceeds {MAX_FLASH_BYTES} B limit")
     if itcm_used > MAX_ITCM_BYTES:
         errors.append(f"ITCM usage ({itcm_used} B) exceeds {MAX_ITCM_BYTES} B limit")
-    if axi_rx_used > MAX_AXI_RX_BYTES:
+    if sec_size(".axi_text") != 0:
         errors.append(
-            f"AXISRAM_RX (.axi_text = {axi_rx_used} B) exceeds {MAX_AXI_RX_BYTES} B limit"
-        )
-    if sec_size(".axi_text") > 0 and sec_addr(".axi_text") != AXISRAM_RX_ADDR:
-        errors.append(
-            f".axi_text expected at 0x{AXISRAM_RX_ADDR:08x}, got {sec_addr('.axi_text')}"
+            f"Unexpected .axi_text section ({sec_size('.axi_text')} B); all runtime code must reside in ITCM"
         )
     if dtcm_ro_used > MAX_DTCM_RO_BYTES:
         errors.append(
@@ -353,6 +345,15 @@ def _verify_symbols_and_isrs(syms: list[tuple[int, int | None, str, str]], error
     default_addr = default_entry[0] if default_entry else None
     if default_addr is None:
         errors.append("Missing Default_Handler symbol")
+
+    app_main = find_symbol(syms, "clak2_app_main", exact=True)
+    if app_main is None:
+        errors.append("Missing clak2_app_main symbol")
+    elif not (ITCM_CODE_ADDR <= app_main[0] < ITCM_END_ADDR):
+        errors.append(
+            f"clak2_app_main (0x{app_main[0]:08x}) is not in ITCM "
+            f"(0x{ITCM_CODE_ADDR:08x}..0x{ITCM_END_ADDR - 1:08x})"
+        )
 
     for isr in ACTIVE_ITCM_ISRS:
         entry = find_symbol(syms, isr, exact=True)

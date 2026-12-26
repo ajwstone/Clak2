@@ -16,12 +16,12 @@
   - **Region 0 (`4 GB` unmapped guard)**: `NO_ACCESS`, `XN`, `SRD=0x87` (`PRIVDEFENA` covers remaining regions).
   - **Region 1 (`112 KB` Flash, `0x08000000..0x0801BFFF`, Sectors 0–13)**: WT, `PRIV_RO`, Exec, `SRD=0x80` (disables subregion 7).
   - **Region 2 (`1 KB` Stack Guard, `0x20000000..0x200003FF`)**: `NO_ACCESS`, `XN`, immediately below the `8 KB` DTCM Main Stack (`_sstack = 0x20000400`, `_estack = 0x20002400`).
-  - **Region 3 (`1 MB` AXI SRAM, `0x24000000..0x240FFFFF`)**: WBWA, `FULL_ACCESS`, `XN` (bottom `64 KB` overridden by Region 5).
+  - **Region 3 (`1 MB` AXI SRAM, `0x24000000..0x240FFFFF`)**: WBWA, `FULL_ACCESS`, `XN` (`0 B` used at runtime).
   - **Region 4 (`128 KB` AHB SRAM1+2, `0x30000000..0x3001FFFF`)**: Normal Non-Cacheable (`TEX=1, C=0, B=0, S=0, XN=1`).
-  - **Region 5 (`64 KB` `AXISRAM_RX`, `0x24000000..0x2400FFFF`)**: WBWA, `PRIV_RO`, Exec for `.axi_text`.
+  - **Region 5 (`64 KB` ITCM, `0x00000000..0x0000FFFF`)**: Normal Non-Cacheable, `PRIV_RO`, Exec (locks `.itcm_vector` + all runtime code `.itcm_text` W^X after boot copy).
   - **Region 6 (`8 KB` `DTCM_RO`, `0x2001C000..0x2001DFFF`)**: Normal Non-Cacheable, `PRIV_RO`, `XN` for `.rodata`.
   - **Region 7 (`16 KB` `FLASH_NVM`, `0x0801C000..0x0801FFFF`, Bank 1 Sectors 14–15)**: Normal Non-Cacheable, `FULL_ACCESS`, `XN`.
-- **[REQ-BOOT-03]** All `DMA1` buffers (`g_sai_circular_dma_buffer`, `g_adc_dma_sample`) MUST reside in `.dma_buffers` (`0x30000000`, `alignas(32)`), never in `DTCM` or `ITCM`. Fault diagnostics (`64 B` `.noinit` @ `0x2001FDC0`) and `512 B` `DTCM_EMERGENCY` fault stack (`0x2001FE00`) reside in reserved `DTCM` top addresses. Post-boot runtime execution MUST perform zero Flash fetches (hot runtime code in `ITCM`, cold non-ISR code in `AXISRAM_RX`, constants in `DTCM_RO`) so live Flash NVM erase/program incurs zero CPU stall or audio underrun.
+- **[REQ-BOOT-03]** All `DMA1` buffers (`g_sai_circular_dma_buffer`, `g_adc_dma_sample`) MUST reside in `.dma_buffers` (`0x30000000`, `alignas(32)`), never in `DTCM` or `ITCM`. Fault diagnostics (`64 B` `.noinit` @ `0x2001FDC0`) and `512 B` `DTCM_EMERGENCY` fault stack (`0x2001FE00`) reside in reserved `DTCM` top addresses. Post-boot runtime execution MUST perform zero Flash fetches (all runtime code in `ITCM` locked `PRIV_RO` via Region 5, constants in `DTCM_RO`) so live Flash NVM erase/program incurs zero CPU stall or audio underrun.
 
 ## 3. Clock Tree
 

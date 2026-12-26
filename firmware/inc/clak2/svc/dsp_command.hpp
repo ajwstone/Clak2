@@ -11,7 +11,6 @@
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/uart.hpp"
-#include "clak2/platform.hpp"
 #include "clak2/svc/dsp_codec.hpp"
 
 /// @file dsp_command.hpp
@@ -49,8 +48,8 @@ namespace detail {
   return len >= 2U && data[0U] == c0 && data[1U] == c1;
 }
 
-[[nodiscard]] CLAK2_AXI_COLD constexpr bool
-ParseInt32Field(const char *data, size_t len, int32_t &out_val) noexcept {
+[[nodiscard]] constexpr bool ParseInt32Field(const char *data, size_t len,
+                                             int32_t &out_val) noexcept {
   if (len == 0U) {
     return false;
   }
@@ -82,8 +81,8 @@ ParseInt32Field(const char *data, size_t len, int32_t &out_val) noexcept {
   return true;
 }
 
-[[nodiscard]] CLAK2_AXI_COLD constexpr bool
-NextCsvInt32(const char *&data, size_t &len, int32_t &out_val) noexcept {
+[[nodiscard]] constexpr bool NextCsvInt32(const char *&data, size_t &len,
+                                          int32_t &out_val) noexcept {
   size_t comma = 0U;
   while (comma < len && data[comma] != ',') {
     ++comma;
@@ -174,7 +173,7 @@ ApplyDspCommandByte(uint8_t byte, dsp::DspConfig &config) noexcept {
 
 /// @brief Parses a `:`-prefixed EQ command line (without leading `:` or
 /// trailing newline) into `config`. Leaves `config` untouched on invalid input.
-[[nodiscard]] CLAK2_AXI_COLD inline DspCommandAction
+[[nodiscard]] inline DspCommandAction
 ApplyDspCommandLine(std::string_view line, dsp::DspConfig &config) noexcept {
   const char *data = line.data();
   const size_t len = line.size();
@@ -288,8 +287,7 @@ public:
   DspCommandProcessor &operator=(DspCommandProcessor &&) = delete;
 
   template <pal::UartRxDriver TUartRx, pal::UartTxDriver TUartTx>
-  CLAK2_AXI_COLD void Poll(TUartRx &rx, TUartTx &tx,
-                           dsp::DspPipeline &dsp) noexcept {
+  void Poll(TUartRx &rx, TUartTx &tx, dsp::DspPipeline &dsp) noexcept {
     scratch_cfg_ = dsp.GetConfig();
     bool changed = false;
     bool query = false;

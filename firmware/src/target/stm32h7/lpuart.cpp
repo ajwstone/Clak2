@@ -79,8 +79,7 @@ void Stm32H7Lpuart1::Initialize() noexcept {
   initialized_ = true;
 }
 
-CLAK2_AXI_COLD size_t
-Stm32H7Lpuart1::TryEnqueue(std::span<const uint8_t> data) noexcept {
+size_t Stm32H7Lpuart1::TryEnqueue(std::span<const uint8_t> data) noexcept {
   if (!initialized_ || data.empty() ||
       data.size() > (kTxRingCapacity - tx_count_)) {
     return 0U;
@@ -94,7 +93,7 @@ Stm32H7Lpuart1::TryEnqueue(std::span<const uint8_t> data) noexcept {
   return data.size();
 }
 
-CLAK2_AXI_COLD void Stm32H7Lpuart1::PumpTx() noexcept {
+void Stm32H7Lpuart1::PumpTx() noexcept {
   if (!initialized_) {
     return;
   }

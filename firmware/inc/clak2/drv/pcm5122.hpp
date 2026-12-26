@@ -10,7 +10,6 @@
 
 #include "clak2/pal/spi.hpp"
 #include "clak2/pal/timer.hpp"
-#include "clak2/platform.hpp"
 
 /// @file pcm5122.hpp
 /// @brief PCM5122PWR SPI control driver for CLAK2 (STM32H7B0VBT6).
@@ -255,7 +254,7 @@ private:
         .transform([&rx]() noexcept { return rx[1]; });
   }
 
-  [[nodiscard]] CLAK2_AXI_COLD std::expected<void, Pcm5122Error>
+  [[nodiscard]] std::expected<void, Pcm5122Error>
   WriteRegisterPage(uint8_t page, Pcm5122Reg reg, uint8_t value) noexcept {
     return WriteRegister(Pcm5122Reg::kPageSelect, page)
         .and_then([this, reg, value]() noexcept {

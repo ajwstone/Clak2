@@ -9,7 +9,6 @@
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/pal/flash_nvm.hpp"
 #include "clak2/pal/timer.hpp"
-#include "clak2/platform.hpp"
 #include "clak2/svc/dsp_codec.hpp"
 
 /// @file preset_nvm_store.hpp
@@ -123,7 +122,7 @@ public:
   /// @brief Scans both NVM sectors safely (handles torn ECC words and power
   /// loss during rotation) and loads the highest-sequence valid preset.
   /// Call ONLY at boot before rails/comparators are armed.
-  [[nodiscard]] CLAK2_AXI_COLD bool Load(dsp::DspConfig &out_cfg) noexcept {
+  [[nodiscard]] bool Load(dsp::DspConfig &out_cfg) noexcept {
     for (uint8_t s = 0U; s < pal::kNvmSectorCount; ++s) {
       ScanSector(s, scratch_scans_[s]);
     }
@@ -176,8 +175,8 @@ public:
 
   /// @brief Persists `cfg` with deduplication, 2-second cooldown, and
   /// power-fail-safe 2-sector rotation.
-  [[nodiscard]] CLAK2_AXI_COLD NvmSaveResult Save(const dsp::DspConfig &cfg,
-                                                  uint32_t now_ms) noexcept {
+  [[nodiscard]] NvmSaveResult Save(const dsp::DspConfig &cfg,
+                                   uint32_t now_ms) noexcept {
     dsp_codec::EncodeDspConfig(cfg, scratch_wire_);
 
     if (has_saved_ && scratch_wire_ == saved_wire_) {
@@ -243,8 +242,7 @@ private:
     std::array<uint8_t, kDspConfigWireBytes> best_wire{};
   };
 
-  CLAK2_AXI_COLD void ScanSector(uint8_t sector_idx,
-                                 SectorScan &scan) noexcept {
+  void ScanSector(uint8_t sector_idx, SectorScan &scan) noexcept {
     scan = SectorScan{};
 
     for (size_t slot = 0U; slot < kNvmSlotsPerSector; ++slot) {
@@ -291,7 +289,7 @@ private:
     }
   }
 
-  [[nodiscard]] CLAK2_AXI_COLD bool
+  [[nodiscard]] bool
   WriteRecordAt(uint8_t sector_idx, size_t slot_idx, uint32_t seq,
                 uint32_t erases,
                 std::span<const uint8_t, kDspConfigWireBytes> wire) noexcept {
@@ -311,7 +309,7 @@ private:
     return true;
   }
 
-  [[nodiscard]] CLAK2_AXI_COLD bool CompactAndRotate(
+  [[nodiscard]] bool CompactAndRotate(
       uint32_t new_seq,
       std::span<const uint8_t, kDspConfigWireBytes> wire) noexcept {
     const auto old_sector = active_sector_;

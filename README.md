@@ -2,14 +2,14 @@
 
 Bare-metal **C++23** composite USB Audio Class 1 (UAC1) Full-Speed + **WebUSB Vendor Bulk** DSP DAC and headphone amplifier firmware for the **STM32H7B0VBT6** (`CLAK2` PCB1), paired with a TI **PCM5122PWR** DAC, **OPA1622** headphone output stage, and **TPS65131** dual-rail supply.
 
-No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register drivers only, zero-Flash-fetch runtime execution (Full LTO with hot code in ITCM, cold code in `AXISRAM_RX`, and constants in `DTCM_RO`), internal Bank 1 Flash wear-leveled preset persistence, and a zero-dependency WebUSB browser DSP studio.
+No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register drivers only, zero-Flash-fetch pure-ITCM runtime execution (Full LTO with all runtime code in W^X `PRIV_RO` ITCM and constants in `DTCM_RO`, leaving `1 MB` AXI SRAM unused), internal Bank 1 Flash wear-leveled preset persistence, and a zero-dependency WebUSB browser DSP studio.
 
 ## Key Specifications
 
 | Subsystem | Detail |
 | :--- | :--- |
 | **MCU** | STM32H7B0VBT6 (`LQFP100`, Cortex-M7 r1p1 @ `122.88 MHz`, `VOS2`, LDO-only, `128 KB` Flash) |
-| **Memory & Safety** | 8-region MPU: `112 KB` Flash (Sectors 0–13) + `16 KB` `FLASH_NVM` (Sectors 14–15), `64 KB` ITCM (`.itcm_vector` + `.itcm_text`), `64 KB` `AXISRAM_RX` (`.axi_text` cold non-ISR code), `8 KB` `DTCM_RO` (`.rodata`), `128 KB` DTCM (`1 KB` MPU `NO_ACCESS` stack guard + `8 KB` stack + `.data`/`.bss` + `DTCM_NOINIT` + `DTCM_EMERGENCY`), `128 KB` Non-Cacheable `AHBSRAM` (`.dma_buffers`) |
+| **Memory & Safety** | 8-region MPU: `112 KB` Flash (Sectors 0–13) + `16 KB` `FLASH_NVM` (Sectors 14–15), `64 KB` ITCM (MPU Region 5 `PRIV_RO` W^X: `.itcm_vector` + all runtime code), `8 KB` `DTCM_RO` (`.rodata`), `128 KB` DTCM (`1 KB` MPU `NO_ACCESS` stack guard + `8 KB` stack + `.data`/`.bss` + `DTCM_NOINIT` + `DTCM_EMERGENCY`), `1 MB` AXI SRAM (`0 B` used), `128 KB` Non-Cacheable `AHBSRAM` (`.dma_buffers`) |
 | **Clocking** | External `12.288 MHz` CMOS oscillator (`HSE_BYPASS`); `PLL1` → `122.88 MHz` CPU / `49.152 MHz` `SAI2_A`; `PLL3` → `48.000 MHz` `USB` / `SPI2` / `LPUART1` / `ADC1` (`6.0 MHz`) |
 | **Audio USB & Control** | Composite `bcdUSB 2.10` `USB_OTG_HS` embedded FS PHY (`DWC2` Slave/FIFO), UAC1 Async feedback (`AUDIO_FEEDBACK_METHOD_FIFO_COUNT`), stereo `Alt 1`: `S24_3LE` `96 kHz` (default) & `48 kHz`, `Alt 2`: `S16_LE` `48 kHz` + Interface 2 **WebUSB Vendor Bulk** (`EP 0x02`/`0x82`, `64 B`, BOS + MS OS 2.0 WinUSB) + browser studio in `web/` |
 | **DAC & Output Stage** | `PCM5122PWR` (`SPI2` Mode 1, `1.5 Mbps`, readback-verified) + `SAI2_Block_A` Master TX (`32-bit` I2S, `DMA1_Stream1` circular) + `OPA1622` (`6.35 mm` `J1` & `3.5 mm` `CN1`) |
@@ -79,14 +79,14 @@ cd ../web && npm test && npm run serve
 
 | Metric | Measured | Budget / Limit |
 | :--- | ---: | ---: |
-| **Flash (app partition)** | `49,540 B` (`43.2%`) | `114,688 B` (`112 KB`; `+5,368 B` w/ LPUART) |
-| **ITCM** | `18,816 B` (`28.7%`) | `65,536 B` |
-| **`AXISRAM_RX` (`.axi_text`)** | `28,596 B` (`43.6%`) | `65,536 B` |
+| **Flash (app partition)** | `49,352 B` (`43.0%`) | `114,688 B` (`112 KB`; `+5,612 B` w/ LPUART) |
+| **ITCM (all runtime code)** | `47,272 B` (`72.1%`) | `65,536 B` (`80.4%` w/ LPUART) |
+| **AXI SRAM** | `0 B` (`0.0%`) | `1,048,576 B` |
 | **DTCM static (`.data` + `.bss`)** | `8,268 B` (`7.8%`) | `105,472 B` |
-| **Main stack (static / live HIL)** | `2,108 B` / `512 B` | `8,192 B` (`4,096 B` budget) |
-| **`DMA1_Stream1` peak (`96 kHz` bypass)** | `4,300 cyc` (`35.0 us`, `3.5%`) | `122,880 cyc` (`1 ms`) |
+| **Main stack (static / live HIL)** | `2,024 B` / `648 B` | `8,192 B` (`4,096 B` budget) |
+| **`DMA1_Stream1` peak (`96 kHz` bypass)** | `4,296 cyc` (`35.0 us`, `3.5%`) | `122,880 cyc` (`1 ms`) |
 | **`DMA1_Stream1` peak (`96 kHz` 10-band+ITD+SC)** | `38,066 cyc` (`310 us`, `31.0%`) | `122,880 cyc` (`1 ms`) |
-| **`OTG_HS` peak** | `2,622 cyc` (`21.3 us`) | — |
+| **`OTG_HS` peak** | `2,627 cyc` (`21.4 us`) | — |
 | **Compliance gate** | `10 / 10 PASS` | `201/201` C++ · `53/53` WebUSB |
 | **Host coverage (Line / Branch)** | `98.8%` / `88.0%` | `95.0%` / `80.0%` |
 | **HIL / WebUSB NVM / Loopback EQ** | `8/8 PASS` · `5/5 PASS` · `+0.00 dB` | `0.139 dB` parity, `0` underruns |

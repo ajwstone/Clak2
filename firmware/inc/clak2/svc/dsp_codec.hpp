@@ -10,7 +10,6 @@
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/svf_eq.hpp"
-#include "clak2/platform.hpp"
 
 /// @file dsp_codec.hpp
 /// @brief Shared zero-heap binary DSP config codec, EQ validation bounds,
@@ -47,7 +46,7 @@ inline constexpr uint8_t kMaxSvfFilterType =
     static_cast<uint8_t>(std::to_underlying(dsp::SvfFilterType::kHighPass));
 
 /// @brief Maps BS2B crossfeed params to a compact preset code (0..4, 5=custom).
-[[nodiscard]] CLAK2_AXI_COLD constexpr uint8_t
+[[nodiscard]] constexpr uint8_t
 CrossfeedPresetCode(const dsp::Bs2bParams &cf) noexcept {
   if (!cf.enabled) {
     return static_cast<uint8_t>(

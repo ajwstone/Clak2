@@ -54,23 +54,24 @@ inline constexpr uint32_t kFlashClearEccMask =
          static_cast<uint32_t>(byte_offset);
 }
 
-[[nodiscard]] CLAK2_AXI_COLD uint32_t ReadLeWord(
-    std::span<const uint8_t, pal::kNvmWordBytes> bytes, size_t off) noexcept {
+[[nodiscard]] uint32_t
+ReadLeWord(std::span<const uint8_t, pal::kNvmWordBytes> bytes,
+           size_t off) noexcept {
   return static_cast<uint32_t>(bytes[off]) |
          (static_cast<uint32_t>(bytes[off + 1U]) << 8U) |
          (static_cast<uint32_t>(bytes[off + 2U]) << 16U) |
          (static_cast<uint32_t>(bytes[off + 3U]) << 24U);
 }
 
-CLAK2_AXI_COLD void WriteLeWord(std::span<uint8_t, pal::kNvmWordBytes> bytes,
-                                size_t off, uint32_t val) noexcept {
+void WriteLeWord(std::span<uint8_t, pal::kNvmWordBytes> bytes, size_t off,
+                 uint32_t val) noexcept {
   bytes[off] = static_cast<uint8_t>(val & 0xFFU);
   bytes[off + 1U] = static_cast<uint8_t>((val >> 8U) & 0xFFU);
   bytes[off + 2U] = static_cast<uint8_t>((val >> 16U) & 0xFFU);
   bytes[off + 3U] = static_cast<uint8_t>((val >> 24U) & 0xFFU);
 }
 
-[[nodiscard]] CLAK2_AXI_COLD bool WaitFlashNotQueued() noexcept {
+[[nodiscard]] bool WaitFlashNotQueued() noexcept {
   for (uint32_t i = 0U; i < kFlashPollLimit; ++i) {
     if ((FLASH->SR1 & FLASH_SR_QW) == 0U) {
       return true;
@@ -79,14 +80,14 @@ CLAK2_AXI_COLD void WriteLeWord(std::span<uint8_t, pal::kNvmWordBytes> bytes,
   return false;
 }
 
-CLAK2_AXI_COLD void ClearFlashFlags(uint32_t mask) noexcept {
+void ClearFlashFlags(uint32_t mask) noexcept {
   FLASH->CCR1 = mask;
   DataSyncBarrier();
 }
 
 // Guarded against double-unlock: per RM0455 §4.3.9, writing KEYR1 while
 // FLASH_CR1 is already unlocked permanently locks Bank 1 until system reset.
-[[nodiscard]] CLAK2_AXI_COLD bool UnlockFlashBank1() noexcept {
+[[nodiscard]] bool UnlockFlashBank1() noexcept {
   if ((FLASH->CR1 & FLASH_CR_LOCK) != 0U) {
     FLASH->KEYR1 = kFlashKey1;
     FLASH->KEYR1 = kFlashKey2;
@@ -95,15 +96,14 @@ CLAK2_AXI_COLD void ClearFlashFlags(uint32_t mask) noexcept {
   return (FLASH->CR1 & FLASH_CR_LOCK) == 0U;
 }
 
-CLAK2_AXI_COLD void LockFlashBank1() noexcept {
+void LockFlashBank1() noexcept {
   const uint32_t cr = FLASH->CR1;
   FLASH->CR1 = cr | FLASH_CR_LOCK;
   DataSyncBarrier();
 }
 
 template <typename OpFn>
-CLAK2_AXI_COLD bool ExecuteBank1FlashOp(uint32_t cr1_clear_mask,
-                                        OpFn &&op) noexcept {
+bool ExecuteBank1FlashOp(uint32_t cr1_clear_mask, OpFn &&op) noexcept {
   if (!WaitFlashNotQueued()) {
     return false;
   }
@@ -127,7 +127,7 @@ CLAK2_AXI_COLD bool ExecuteBank1FlashOp(uint32_t cr1_clear_mask,
 
 } // namespace
 
-CLAK2_AXI_COLD bool Stm32H7FlashNvm::ReadWord128Safe(
+bool Stm32H7FlashNvm::ReadWord128Safe(
     uint8_t sector_idx, size_t byte_offset,
     std::span<uint8_t, pal::kNvmWordBytes> out) const noexcept {
   if (!IsValidWordOffset(sector_idx, byte_offset)) {
@@ -174,7 +174,7 @@ CLAK2_AXI_COLD bool Stm32H7FlashNvm::ReadWord128Safe(
   return true;
 }
 
-CLAK2_AXI_COLD bool Stm32H7FlashNvm::ProgramWord128(
+bool Stm32H7FlashNvm::ProgramWord128(
     uint8_t sector_idx, size_t byte_offset,
     std::span<const uint8_t, pal::kNvmWordBytes> data) noexcept {
   if (!IsValidWordOffset(sector_idx, byte_offset)) {
@@ -217,7 +217,7 @@ CLAK2_AXI_COLD bool Stm32H7FlashNvm::ProgramWord128(
          (dst[2] == expected[2]) && (dst[3] == expected[3]);
 }
 
-CLAK2_AXI_COLD bool Stm32H7FlashNvm::EraseSector(uint8_t sector_idx) noexcept {
+bool Stm32H7FlashNvm::EraseSector(uint8_t sector_idx) noexcept {
   if (sector_idx >= pal::kNvmSectorCount) {
     return false;
   }

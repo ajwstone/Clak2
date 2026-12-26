@@ -48,7 +48,7 @@ Map `Prio 0 (COMP_IRQn)` -> `Prio 2 (DMA1_Stream1/SAI2)` -> `Prio 3 (DTS_IRQn)` 
 - **Scenario 5 — Stuck `SPI2` Bus / Unresponsive `PCM5122`**: Bounded timeouts strictly in superloop, retry cap, zero `SPI2` calls inside ISRs or `tud_task()`.
 - **Scenario 7 — Silent `DMA1` Error (`TE`/`DME`/`FE`) or `SAI2` `OVRUDR`/`WCKCFG`**: Error IRQs enabled, flags cleared, bounded recovery cap stops watchdog feeding on persistent stall.
 - **Scenario 8 — `HardFault` / `BusFault` / `UsageFault` / `MemManage` (MPU Stack Guard) / `.noinit`**: `SCB->SHCSR = 0x00070000`, `DTCM_EMERGENCY` stack switch, `< 1 us` mute, warm-reset `g_fault_diag` survival.
-- **Scenario 9 — Live Flash NVM Erase/Program & Torn ECC Recovery**: `Stm32H7FlashNvm` executes strictly from `AXISRAM_RX` (zero Flash fetches during Sectors 14–15 erase/128-bit auto-triggered program), guarded `KEYR1` unlock, `FLASH_SR_QW` bounded polling, `PresetNvmStore` ping-pong rotation & commit-word-last power-fail safety, boot-only `BFHFNMIGN + FAULTMASK=1` `ReadWord128Safe()` before `BeginRailStartup()`/`ArmComparators()`, and zero-underrun audio streaming during live `NVM_SAVE`.
+- **Scenario 9 — Live Flash NVM Erase/Program & Torn ECC Recovery**: `Stm32H7FlashNvm` executes strictly from ITCM (zero Flash fetches during Sectors 14–15 erase/128-bit auto-triggered program), guarded `KEYR1` unlock, `FLASH_SR_QW` bounded polling, `PresetNvmStore` ping-pong rotation & commit-word-last power-fail safety, boot-only `BFHFNMIGN + FAULTMASK=1` `ReadWord128Safe()` before `BeginRailStartup()`/`ArmComparators()`, and zero-underrun audio streaming during live `NVM_SAVE`.
 
 ### Lens 2B — USB/TinyUSB <-> Audio ISR Preemption & FMEA (`pro`, fallback `flash`)
 Map `Prio 1 (OTG_HS_IRQn)` <-> `Prio 2 (DMA1_Stream1)` <-> `Superloop` (`tud_task()` under `BASEPRI = 0x20` per RM0455 §62.15.6), and score:
@@ -58,7 +58,7 @@ Map `Prio 1 (OTG_HS_IRQn)` <-> `Prio 2 (DMA1_Stream1)` <-> `Superloop` (`tud_tas
 - **Scenario 10 — WebUSB Bulk Burst / Disconnect During Streaming**: `EP 0x02`/`0x82` `64 B` bulk bursts, `WebUsbDspService` CRC-32 resync on malformed/partial frames, parser reset on unmount/disconnect, isolation from `DMA1_Stream1_IRQHandler` (`BASEPRI`), and lock-free 2-slot `coeff_slots_` swap on `SetConfig()`.
 
 ### Lens 3A & 3B — 5-Layer Vertical Vendor & Mock Fidelity Audit (`flash`)
-- **Lens 3A** (Wave 1): Silicon target (`firmware/src/target/stm32h7/*` including `flash_nvm.cpp`, 8-region MPU, `AXISRAM_RX`/`DTCM_RO`/`FLASH_NVM`, `ADC_VER_V5_3` `/2`, `LPUART1` TX+RX), ST LL (`firmware/ext/stm32h7xx-hal-driver`, `cmsis-device-h7`) cross-check, `query_hardware_docs.py` queries (`RM0455`/`DS13196`/`PM0253`), and mock fidelity.
+- **Lens 3A** (Wave 1): Silicon target (`firmware/src/target/stm32h7/*` including `flash_nvm.cpp`, 8-region MPU, pure-ITCM Region 5/`DTCM_RO`/`FLASH_NVM`, `ADC_VER_V5_3` `/2`, `LPUART1` TX+RX), ST LL (`firmware/ext/stm32h7xx-hal-driver`, `cmsis-device-h7`) cross-check, `query_hardware_docs.py` queries (`RM0455`/`DS13196`/`PM0253`), and mock fidelity.
 - **Lens 3B** (Wave 2): External drivers (`PCM5122`), `PowerStateMachine`, `status_led`, `VolumeController`, `TelemetryReporter`, `DspCommandProcessor`, `WebUsbDspService`, `PresetNvmStore`, 4-stage `DspChain`, and fault-injection tests.
 
 ### Lens 4 — Mathematical, Protocol, HIL & Requirements End-to-End Audit (`flash`)

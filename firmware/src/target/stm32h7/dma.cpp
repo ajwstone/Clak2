@@ -57,7 +57,7 @@ void DisableStream1Interrupts() noexcept {
   LL_DMA_DisableIT_FE(DMA1, LL_DMA_STREAM_1);
 }
 
-[[nodiscard]] CLAK2_AXI_COLD bool QuiesceStream1() noexcept {
+[[nodiscard]] bool QuiesceStream1() noexcept {
   LL_DMA_DisableStream(DMA1, LL_DMA_STREAM_1);
   const bool disabled = WaitStream1Disabled();
   DisableStream1Interrupts();

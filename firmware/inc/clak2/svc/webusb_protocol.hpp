@@ -9,7 +9,6 @@
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 #include "clak2/pal/vendor_bulk.hpp"
-#include "clak2/platform.hpp"
 #include "clak2/svc/dsp_codec.hpp"
 
 /// @file webusb_protocol.hpp
@@ -161,9 +160,9 @@ public:
   WebUsbDspService &operator=(WebUsbDspService &&) = delete;
 
   template <pal::VendorBulkTransport TTransport>
-  CLAK2_AXI_COLD void Poll(TTransport &transport, dsp::DspPipeline &dsp,
-                           const WebUsbInfoSnapshot &info,
-                           NvmSaveCallback nvm_save = {}) noexcept {
+  void Poll(TTransport &transport, dsp::DspPipeline &dsp,
+            const WebUsbInfoSnapshot &info,
+            NvmSaveCallback nvm_save = {}) noexcept {
     if (!transport.IsMounted()) {
       ResetParser();
       return;
@@ -261,7 +260,7 @@ private:
   }
 
   template <pal::VendorBulkTransport TTransport>
-  CLAK2_AXI_COLD void FlushPendingTx(TTransport &transport) noexcept {
+  void FlushPendingTx(TTransport &transport) noexcept {
     const auto chunk =
         std::span<const uint8_t>{tx_buf_}.subspan(tx_offset_, tx_pending_);
     const size_t written = transport.Write(chunk);
@@ -389,10 +388,11 @@ private:
     return kWebUsbNvmSaveRspBytes;
   }
 
-  [[nodiscard]] CLAK2_AXI_COLD size_t HandleFrame(
-      WebUsbOpcode opcode, uint16_t seq, std::span<const uint8_t> payload,
-      dsp::DspPipeline &dsp, const WebUsbInfoSnapshot &info,
-      NvmSaveCallback nvm_save) noexcept {
+  [[nodiscard]] size_t HandleFrame(WebUsbOpcode opcode, uint16_t seq,
+                                   std::span<const uint8_t> payload,
+                                   dsp::DspPipeline &dsp,
+                                   const WebUsbInfoSnapshot &info,
+                                   NvmSaveCallback nvm_save) noexcept {
     // tx_pending_ == 0 is guaranteed when HandleFrame runs, so write response
     // payload directly into tx_buf_ after the 8-byte header to save 192 B
     // stack.

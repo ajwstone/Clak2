@@ -8,7 +8,6 @@
 #include <utility>
 
 #include "clak2/common.hpp"
-#include "clak2/platform.hpp"
 
 namespace clak2::dsp {
 
@@ -83,7 +82,7 @@ public:
 
 private:
   template <size_t... Is>
-  [[nodiscard]] CLAK2_AXI_COLD static CoeffsTuple
+  [[nodiscard]] static CoeffsTuple
   CompileCoeffsImpl(const ParamsTuple &params, float sample_rate_hz,
                     std::index_sequence<Is...> /*seq*/) noexcept {
     return CoeffsTuple{

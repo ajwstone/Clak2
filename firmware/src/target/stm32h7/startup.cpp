@@ -26,9 +26,6 @@ extern uint32_t _svector_itcm;
 extern uint32_t _sitcm_text_load;
 extern uint32_t _sitcm_text;
 extern uint32_t _eitcm_text;
-extern uint32_t _saxi_text_load;
-extern uint32_t _saxi_text;
-extern uint32_t _eaxi_text;
 extern uint32_t _srodata_load;
 extern uint32_t _srodata;
 extern uint32_t _erodata;
@@ -119,10 +116,10 @@ void ConfigureMpu8Regions() noexcept {
                       ARM_MPU_RASR(1U, ARM_MPU_AP_FULL, 1U, 0U, 0U, 0U, 0x00U,
                                    ARM_MPU_REGION_SIZE_128KB));
 
-  // Region 5: 64 KB AXI SRAM RO+Exec (0x24000000..0x2400FFFF, WBWA, PRIV_RO,
-  // Exec). Overrides bottom 64 KB of Region 3 for W^X on .axi_text.
-  ARM_MPU_SetRegionEx(5U, ARM_MPU_RBAR(5U, 0x24000000UL),
-                      ARM_MPU_RASR(0U, ARM_MPU_AP_PRO, 1U, 0U, 1U, 1U, 0x00U,
+  // Region 5: 64 KB ITCM (0x00000000..0x0000FFFF, Normal Non-Cacheable,
+  // PRIV_RO, Exec). Locks .itcm_vector + all runtime code W^X after boot copy.
+  ARM_MPU_SetRegionEx(5U, ARM_MPU_RBAR(5U, 0x00000000UL),
+                      ARM_MPU_RASR(0U, ARM_MPU_AP_PRO, 1U, 0U, 0U, 0U, 0x00U,
                                    ARM_MPU_REGION_SIZE_64KB));
 
   // Region 6: 8 KB DTCM_RO (0x2001C000..0x2001DFFF, PRIV_RO, XN) for .rodata.
@@ -205,13 +202,11 @@ void clak2_boot_init() noexcept {
   (void)ahb2_rb;
   __DSB();
 
-  // 3. Relocate vector table and .itcm_text hot code into zero-wait ITCM,
-  // .axi_text into write-protected AXISRAM_RX, and .rodata into 0-wait
-  // write-protected DTCM_RO (all before MPU and caches are enabled).
+  // 3. Relocate vector table and all runtime code (.itcm_text) into zero-wait
+  // ITCM, and .rodata into 0-wait write-protected DTCM_RO (before MPU/caches).
   const auto vec_words = static_cast<size_t>(&_evector_flash - &_svector_flash);
   CopyWords(&_svector_itcm, &_svector_flash, &_svector_itcm + vec_words);
   CopyWords(&_sitcm_text, &_sitcm_text_load, &_eitcm_text);
-  CopyWords(&_saxi_text, &_saxi_text_load, &_eaxi_text);
   CopyWords(&_srodata, &_srodata_load, &_erodata);
 
   // 4. Initialize .data, zero .bss and .dma_buffers, paint unused stack.

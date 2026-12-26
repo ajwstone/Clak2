@@ -28,7 +28,7 @@ sanitize_non_finite(float x, float fallback = 0.0f) noexcept {
 
 /// @brief Base-10 exponential `10^x` via `std::expf(x * ln(10))`.
 /// Reuses `expf` already linked for filter coefficients and avoids pulling
-/// general-purpose `powf`/`scalbnf` (~1.6 KB) into Flash and AXISRAM_RX.
+/// general-purpose `powf`/`scalbnf` (~1.6 KB) into Flash and ITCM.
 [[nodiscard]] inline float exp10f(float x) noexcept {
   return std::expf(x * std::numbers::ln10_v<float>);
 }

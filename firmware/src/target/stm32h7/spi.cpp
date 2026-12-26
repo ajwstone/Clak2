@@ -131,7 +131,7 @@ Stm32H7Spi2Bus::TransmitReceive(std::span<const uint8_t> tx,
   return TransferImpl(tx, rx, true, timeout_ms);
 }
 
-CLAK2_AXI_COLD std::expected<void, pal::SpiError>
+std::expected<void, pal::SpiError>
 Stm32H7Spi2Bus::TransferImpl(std::span<const uint8_t> tx, std::span<uint8_t> rx,
                              bool capture_rx, uint32_t timeout_ms) noexcept {
   if (!initialized_ || timer_ == nullptr || busy_) {

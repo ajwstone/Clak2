@@ -15,8 +15,7 @@ MEMORY
   /* 0x2001E000..0x2001FDBF (7,616 B) unused: pads DTCM_RO to 8 KB MPU alignment */
   DTCM_NOINIT    (rw)  : ORIGIN = 0x2001FDC0, LENGTH = 64
   DTCM_EMERGENCY (rw)  : ORIGIN = 0x2001FE00, LENGTH = 512
-  AXISRAM_RX     (rx)  : ORIGIN = 0x24000000, LENGTH = 64K
-  AXISRAM        (rw)  : ORIGIN = 0x24010000, LENGTH = 960K
+  AXISRAM        (rw)  : ORIGIN = 0x24000000, LENGTH = 1024K
   AHBSRAM        (rw)  : ORIGIN = 0x30000000, LENGTH = 128K
 }
 
@@ -63,26 +62,7 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  /* Cold non-ISR runtime code relocated from Flash into PRIV_RO AXISRAM_RX */
-  _saxi_text_load = LOADADDR(.axi_text);
-  .axi_text :
-  {
-    . = ALIGN(4);
-    _saxi_text = .;
-    *(.axi_text)
-    *(.axi_text*)
-    *libc.a:*libm_*.o(.text .text*)
-    *libclang_rt.builtins.a:*floatdisf*.obj(.text .text*)
-    *(.text.expf .text.tanf .text.__kernel_tanf .text.__rem_pio2f .text.mul64hi .text.__math_* .text.__ashldi3)
-    *(.text.audiod_control_xfer_cb .text.audiod_open .text.audiod_fb_params_prepare .text.audiod_reset .text.audiod_init .text.audiod_deinit .text.audiod_verify_entity_exists .text.audiod_verify_ep_exists .text.dfifo_alloc .text.vendord_open .text.vendord_xfer_cb .text.vendord_reset .text.vendord_init .text.vendord_deinit .text.tu_edpt_stream_*)
-    *(.text.tud_vendor_control_xfer_cb .text.tud_audio_set_itf_cb .text.tud_audio_set_req_entity_cb .text.tud_audio_get_req_entity_cb .text.tud_audio_get_req_ep_cb .text.tud_audio_buffer_and_schedule_control_xfer)
-    *(.text.tud_control_xfer .text.tud_control_status .text.data_stage_xact .text.configuration_reset .text.usbd_edpt_iso_alloc .text.usbd_edpt_iso_activate .text.usbd_edpt_clear_stall .text.usbd_sof_enable .text.edpt_activate .text.reset_core)
-    *(.text._GLOBAL__sub_I_*)
-    . = ALIGN(4);
-    _eaxi_text = .;
-  } >AXISRAM_RX AT> FLASH
-
-  /* Hot runtime & ISR code relocated into zero-wait 64 KB ITCM */
+  /* All post-boot runtime & ISR code relocated into zero-wait 64 KB ITCM */
   _sitcm_text_load = LOADADDR(.itcm_text);
   .itcm_text :
   {
@@ -194,7 +174,7 @@ SECTIONS
     _edma_buffers = .;
   } >AHBSRAM
 
-  /* D-Cached CPU-only AXI SRAM expansion area (0x24010000, MPU Region 3) */
+  /* D-Cached CPU-only AXI SRAM expansion area (0x24000000, MPU Region 3) */
   .axi_sram (NOLOAD) :
   {
     . = ALIGN(32);
@@ -247,7 +227,5 @@ ASSERT(_eemergency_stack == 0x20020000, "DTCM_EMERGENCY must end at top of DTCM"
 ASSERT((_sdma_buffers % 32) == 0, ".dma_buffers must be 32-byte cache-line aligned");
 ASSERT((_evector_flash - _svector_flash) <= 1024, "Vector table must fit within 1 KB ITCM reservation");
 ASSERT(((_eitcm_text - _sitcm_text) + 1024) <= 65536, "Relocated ITCM vector table + runtime code must fit in 64 KB ITCMRAM");
-ASSERT(_saxi_text == 0x24000000, ".axi_text must start at AXISRAM_RX 0x24000000");
-ASSERT((_eaxi_text - _saxi_text) <= 65536, ".axi_text must fit in 64 KB AXISRAM_RX");
 ASSERT(_srodata == 0x2001C000, ".rodata must start at DTCM_RO 0x2001C000");
 ASSERT((_erodata - _srodata) <= 8192, ".rodata must fit in 8 KB DTCM_RO");

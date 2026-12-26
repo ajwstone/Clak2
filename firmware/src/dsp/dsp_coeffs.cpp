@@ -6,7 +6,6 @@
 #include "clak2/dsp/bs2b_crossfeed.hpp"
 #include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/dsp/svf_eq.hpp"
-#include "clak2/platform.hpp"
 
 /// @file dsp_coeffs.cpp
 /// @brief Cold superloop DSP coefficient compilation compiled at -Os (outside
@@ -14,7 +13,7 @@
 
 namespace clak2::dsp {
 
-CLAK2_AXI_COLD void DspPipeline::PublishCompiledCoeffs() noexcept {
+void DspPipeline::PublishCompiledCoeffs() noexcept {
   const auto active = active_slot_.load(std::memory_order_relaxed);
   const auto next = static_cast<uint8_t>(active ^ 1U);
   const auto rate_f = static_cast<float>(sample_rate_hz_);
@@ -30,8 +29,7 @@ CLAK2_AXI_COLD void DspPipeline::PublishCompiledCoeffs() noexcept {
   active_slot_.store(next, std::memory_order_release);
 }
 
-CLAK2_AXI_COLD void
-DspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
+void DspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
   if (sample_rate_hz == 0U) {
     return;
   }
@@ -39,13 +37,13 @@ DspPipeline::SetSampleRate(uint32_t sample_rate_hz) noexcept {
   PublishCompiledCoeffs();
 }
 
-CLAK2_AXI_COLD void DspPipeline::SetConfig(const DspConfig &config) noexcept {
+void DspPipeline::SetConfig(const DspConfig &config) noexcept {
   current_config_ = config;
   PublishCompiledCoeffs();
 }
 
-CLAK2_AXI_COLD void DspPipeline::Configure(uint32_t sample_rate_hz,
-                                           const DspConfig &config) noexcept {
+void DspPipeline::Configure(uint32_t sample_rate_hz,
+                            const DspConfig &config) noexcept {
   if (sample_rate_hz != 0U) {
     sample_rate_hz_ = sample_rate_hz;
   }
