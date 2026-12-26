@@ -11,6 +11,7 @@
 
 #include "clak2/common.hpp"
 #include "clak2/pal/dma.hpp"
+#include "clak2/platform.hpp"
 
 /// @file sai.hpp
 /// @brief Portable SAI Master TX peripheral concept and circular DMA audio
@@ -96,7 +97,7 @@ public:
   /// @brief Idempotently stops audio output in strict hardware order:
   /// `sai_.Disable()` -> `sai_.DisableDmaRequest()` -> `dma_.Stop()` ->
   /// clear running flag -> zero circular buffer.
-  void Stop() noexcept {
+  CLAK2_AXI_COLD void Stop() noexcept {
     sai_.Disable();
     sai_.DisableDmaRequest();
     dma_.Stop();

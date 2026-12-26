@@ -72,8 +72,11 @@ SECTIONS
     *(.axi_text)
     *(.axi_text*)
     *libc.a:*libm_*.o(.text .text*)
-    *(.text.powf .text.expf .text.tanf .text.__kernel_tanf .text.__rem_pio2f .text.scalbnf .text.lroundf .text.mul64hi .text.__math_* .text.isnanf .text.__aeabi_l2f .text.__ashldi3 .text.__aeabi_ul2f)
-    *(.text.audiod_control_xfer_cb .text.audiod_open .text.audiod_fb_params_prepare .text.audiod_reset .text.dfifo_alloc .text.vendord_open .text.vendord_xfer_cb .text.vendord_reset .text.vendord_init .text.tu_edpt_stream_*)
+    *libclang_rt.builtins.a:*floatdisf*.obj(.text .text*)
+    *(.text.expf .text.tanf .text.__kernel_tanf .text.__rem_pio2f .text.mul64hi .text.__math_* .text.__ashldi3)
+    *(.text.audiod_control_xfer_cb .text.audiod_open .text.audiod_fb_params_prepare .text.audiod_reset .text.audiod_init .text.audiod_deinit .text.audiod_verify_entity_exists .text.audiod_verify_ep_exists .text.dfifo_alloc .text.vendord_open .text.vendord_xfer_cb .text.vendord_reset .text.vendord_init .text.vendord_deinit .text.tu_edpt_stream_*)
+    *(.text.tud_vendor_control_xfer_cb .text.tud_audio_set_itf_cb .text.tud_audio_set_req_entity_cb .text.tud_audio_get_req_entity_cb .text.tud_audio_get_req_ep_cb .text.tud_audio_buffer_and_schedule_control_xfer)
+    *(.text.tud_control_xfer .text.tud_control_status .text.data_stage_xact .text.configuration_reset .text.usbd_edpt_iso_alloc .text.usbd_edpt_iso_activate .text.usbd_edpt_clear_stall .text.usbd_sof_enable .text.edpt_activate .text.reset_core)
     *(.text._GLOBAL__sub_I_*)
     . = ALIGN(4);
     _eaxi_text = .;

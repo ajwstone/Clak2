@@ -1,7 +1,9 @@
 #pragma once
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
+#include <numbers>
 
 namespace clak2::dsp::fast_math {
 
@@ -24,9 +26,17 @@ sanitize_non_finite(float x, float fallback = 0.0f) noexcept {
   return is_finite(x) ? x : fallback;
 }
 
+/// @brief Base-10 exponential `10^x` via `std::expf(x * ln(10))`.
+/// Reuses `expf` already linked for filter coefficients and avoids pulling
+/// general-purpose `powf`/`scalbnf` (~1.6 KB) into Flash and AXISRAM_RX.
+[[nodiscard]] inline float exp10f(float x) noexcept {
+  return std::expf(x * std::numbers::ln10_v<float>);
+}
+
 } // namespace clak2::dsp::fast_math
 
 namespace clak2::dsp {
+using fast_math::exp10f;
 using fast_math::is_finite;
 using fast_math::is_nan;
 using fast_math::sanitize_non_finite;

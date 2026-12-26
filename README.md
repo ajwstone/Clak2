@@ -79,15 +79,15 @@ cd ../web && npm test && npm run serve
 
 | Metric | Measured | Budget / Limit |
 | :--- | ---: | ---: |
-| **Flash (app partition)** | `52,032 B` (`45.4%`) | `114,688 B` (`112 KB`; `+5,432 B` w/ LPUART) |
-| **ITCM** | `21,408 B` (`32.7%`) | `65,536 B` |
-| **`AXISRAM_RX` (`.axi_text`)** | `28,468 B` (`43.4%`) | `65,536 B` |
+| **Flash (app partition)** | `49,540 B` (`43.2%`) | `114,688 B` (`112 KB`; `+5,368 B` w/ LPUART) |
+| **ITCM** | `18,816 B` (`28.7%`) | `65,536 B` |
+| **`AXISRAM_RX` (`.axi_text`)** | `28,596 B` (`43.6%`) | `65,536 B` |
 | **DTCM static (`.data` + `.bss`)** | `8,268 B` (`7.8%`) | `105,472 B` |
-| **Main stack (static / live HIL)** | `2,140 B` / `512 B` | `8,192 B` (`4,096 B` budget) |
-| **`DMA1_Stream1` peak (`96 kHz` bypass)** | `4,305 cyc` (`35.0 us`, `3.5%`) | `122,880 cyc` (`1 ms`) |
-| **`DMA1_Stream1` peak (`96 kHz` 10-band+ITD+SC)** | `38,065 cyc` (`310 us`, `31.0%`) | `122,880 cyc` (`1 ms`) |
-| **`OTG_HS` peak** | `2,625 cyc` (`21.4 us`) | — |
-| **Compliance gate** | `10 / 10 PASS` | `199/199` C++ · `53/53` WebUSB |
+| **Main stack (static / live HIL)** | `2,108 B` / `512 B` | `8,192 B` (`4,096 B` budget) |
+| **`DMA1_Stream1` peak (`96 kHz` bypass)** | `4,300 cyc` (`35.0 us`, `3.5%`) | `122,880 cyc` (`1 ms`) |
+| **`DMA1_Stream1` peak (`96 kHz` 10-band+ITD+SC)** | `38,066 cyc` (`310 us`, `31.0%`) | `122,880 cyc` (`1 ms`) |
+| **`OTG_HS` peak** | `2,622 cyc` (`21.3 us`) | — |
+| **Compliance gate** | `10 / 10 PASS` | `201/201` C++ · `53/53` WebUSB |
 | **Host coverage (Line / Branch)** | `98.8%` / `88.0%` | `95.0%` / `80.0%` |
 | **HIL / WebUSB NVM / Loopback EQ** | `8/8 PASS` · `5/5 PASS` · `+0.00 dB` | `0.139 dB` parity, `0` underruns |
 

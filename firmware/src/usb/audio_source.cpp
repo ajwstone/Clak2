@@ -133,7 +133,7 @@ TinyUsbAudioSourceDriver::ReadFramesWithLevel(std::span<uint8_t> dst,
   };
 }
 
-void TinyUsbAudioSourceDriver::ClearFifo() noexcept {
+CLAK2_AXI_COLD void TinyUsbAudioSourceDriver::ClearFifo() noexcept {
   const ScopedUsbCriticalSection lock(ops_);
   if (ops_.clear_fifo != nullptr) {
     ops_.clear_fifo(ops_.context);

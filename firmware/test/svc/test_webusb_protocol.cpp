@@ -1069,5 +1069,32 @@ TEST(WebUsbProtocolTest, BuildFrameRejectsOversizedPayloadAndSmallBuffers) {
             exact_buf.size());
 }
 
+TEST(WebUsbProtocolTest, CodecClampRoundHandlesHalvesBoundsAndNonFinite) {
+  static_assert(dsp_codec::ClampRoundToU16(100.5f, 10, 22000) == 101U);
+  static_assert(dsp_codec::ClampRoundToI16(-0.5f, -240, 240) == -1);
+
+  const float qnan = std::numeric_limits<float>::quiet_NaN();
+  const float pos_inf = std::numeric_limits<float>::infinity();
+  const float neg_inf = -pos_inf;
+
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(0.5f, -240, 240), 1);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(-0.5f, -240, 240), -1);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(0.0f, -240, 240), 0);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(-0.0f, -240, 240), 0);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(12.4f, -240, 240), 12);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(-12.6f, -240, 240), -13);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(1.0e20f, -240, 240), 240);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(-1.0e20f, -240, 240), -240);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(qnan, -240, 240), 0);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(pos_inf, -240, 240), 0);
+  EXPECT_EQ(dsp_codec::ClampRoundToI16(neg_inf, -240, 240), 0);
+
+  EXPECT_EQ(dsp_codec::ClampRoundToU16(qnan, 10, 22000), 10U);
+  EXPECT_EQ(dsp_codec::ClampRoundToU16(pos_inf, 10, 22000), 10U);
+  EXPECT_EQ(dsp_codec::ClampRoundToU16(neg_inf, 10, 22000), 10U);
+  EXPECT_EQ(dsp_codec::ClampRoundToU16(1.0e20f, 10, 22000), 22000U);
+  EXPECT_EQ(dsp_codec::ClampRoundToU16(-1.0e20f, 10, 22000), 10U);
+}
+
 } // namespace
 } // namespace clak2::svc

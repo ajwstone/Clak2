@@ -109,7 +109,7 @@ ComputeSvfBandCoeffs(const SvfBandParams &p, float sample_rate_hz) noexcept {
 
   const float g0 =
       std::tanf(std::numbers::pi_v<float> * freq_hz / sample_rate_hz);
-  const float a = std::powf(10.0f, gain_db * kDbToSqrtGainExponent);
+  const float a = fast_math::exp10f(gain_db * kDbToSqrtGainExponent);
 
   float g = g0;
   float k = 1.0f / q;
@@ -201,7 +201,7 @@ public:
                    kMinPreampDb, kMaxPreampDb);
     const bool apply_preamp = std::fabsf(preamp_db) >= kPreampSkipEpsilonDb;
     const float preamp_gain =
-        apply_preamp ? std::powf(10.0f, preamp_db * kDbToGainExponent) : 1.0f;
+        apply_preamp ? fast_math::exp10f(preamp_db * kDbToGainExponent) : 1.0f;
 
     out.enabled = false;
     out.apply_preamp = apply_preamp;

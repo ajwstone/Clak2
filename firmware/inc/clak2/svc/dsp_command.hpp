@@ -49,8 +49,8 @@ namespace detail {
   return len >= 2U && data[0U] == c0 && data[1U] == c1;
 }
 
-[[nodiscard]] constexpr bool ParseInt32Field(const char *data, size_t len,
-                                             int32_t &out_val) noexcept {
+[[nodiscard]] CLAK2_AXI_COLD constexpr bool
+ParseInt32Field(const char *data, size_t len, int32_t &out_val) noexcept {
   if (len == 0U) {
     return false;
   }
@@ -82,8 +82,8 @@ namespace detail {
   return true;
 }
 
-[[nodiscard]] constexpr bool NextCsvInt32(const char *&data, size_t &len,
-                                          int32_t &out_val) noexcept {
+[[nodiscard]] CLAK2_AXI_COLD constexpr bool
+NextCsvInt32(const char *&data, size_t &len, int32_t &out_val) noexcept {
   size_t comma = 0U;
   while (comma < len && data[comma] != ',') {
     ++comma;

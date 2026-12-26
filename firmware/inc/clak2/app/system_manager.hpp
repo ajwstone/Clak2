@@ -234,7 +234,7 @@ private:
            !audio_.NeedsRecovery();
   }
 
-  void UpdateStatusLed() noexcept {
+  CLAK2_AXI_COLD void UpdateStatusLed() noexcept {
     const uint16_t code = pwr::ComputeStatusLedBrightness(
         power_fsm_.GetState(), usb_suspended_, power_fsm_.IsHostMuted(),
         timer_.GetTickMs());
@@ -284,27 +284,29 @@ private:
     }
   }
 
-  static void HandleStreamStartHook(void *ctx, AudioFormat format,
-                                    uint32_t sample_rate_hz) noexcept {
+  CLAK2_AXI_COLD static void
+  HandleStreamStartHook(void *ctx, AudioFormat format,
+                        uint32_t sample_rate_hz) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.format = format;
     self->pending_.rate_hz = sample_rate_hz;
     self->pending_.start = true;
   }
 
-  static void HandleStreamStopHook(void *ctx) noexcept {
+  CLAK2_AXI_COLD static void HandleStreamStopHook(void *ctx) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.start = false;
     self->pending_.stop = true;
   }
 
-  static void HandleHostMuteHook(void *ctx, bool muted) noexcept {
+  CLAK2_AXI_COLD static void HandleHostMuteHook(void *ctx,
+                                                bool muted) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.mute_value = muted;
     self->pending_.mute_update = true;
   }
 
-  static void HandleUsbSuspendHook(void *ctx) noexcept {
+  CLAK2_AXI_COLD static void HandleUsbSuspendHook(void *ctx) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.resume = false;
     self->pending_.start = false;
@@ -312,13 +314,13 @@ private:
     self->pending_.suspend = true;
   }
 
-  static void HandleUsbResumeOrMountHook(void *ctx) noexcept {
+  CLAK2_AXI_COLD static void HandleUsbResumeOrMountHook(void *ctx) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.suspend = false;
     self->pending_.resume = true;
   }
 
-  static void HandleUsbUnmountHook(void *ctx) noexcept {
+  CLAK2_AXI_COLD static void HandleUsbUnmountHook(void *ctx) noexcept {
     auto *self = static_cast<SystemManager *>(ctx);
     self->pending_.resume = false;
     self->pending_.start = false;

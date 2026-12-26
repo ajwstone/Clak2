@@ -31,7 +31,7 @@ public:
   PowerStateMachine(PowerStateMachine &&) = delete;
   PowerStateMachine &operator=(PowerStateMachine &&) = delete;
 
-  bool BeginRailStartup() noexcept {
+  CLAK2_AXI_COLD bool BeginRailStartup() noexcept {
     PowerState expected = PowerState::kBoot;
     if (!state_.compare_exchange_strong(expected, PowerState::kRailsStabilizing,
                                         std::memory_order_acq_rel,

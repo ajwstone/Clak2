@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -11,6 +10,7 @@
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/dsp/fast_math.hpp"
 #include "clak2/dsp/svf_eq.hpp"
+#include "clak2/platform.hpp"
 
 /// @file dsp_codec.hpp
 /// @brief Shared zero-heap binary DSP config codec, EQ validation bounds,
@@ -47,7 +47,7 @@ inline constexpr uint8_t kMaxSvfFilterType =
     static_cast<uint8_t>(std::to_underlying(dsp::SvfFilterType::kHighPass));
 
 /// @brief Maps BS2B crossfeed params to a compact preset code (0..4, 5=custom).
-[[nodiscard]] constexpr uint8_t
+[[nodiscard]] CLAK2_AXI_COLD constexpr uint8_t
 CrossfeedPresetCode(const dsp::Bs2bParams &cf) noexcept {
   if (!cf.enabled) {
     return static_cast<uint8_t>(
@@ -127,18 +127,23 @@ constexpr void WriteLeU32(std::span<uint8_t> buf, size_t off,
   buf[off + 3U] = static_cast<uint8_t>((val >> 24U) & 0xFFU);
 }
 
-[[nodiscard]] inline uint16_t ClampRoundToU16(float value, int32_t lo,
-                                              int32_t hi) noexcept {
+[[nodiscard]] constexpr int32_t ClampRoundToI32(float value, int32_t lo,
+                                                int32_t hi) noexcept {
   const float clean = dsp::fast_math::sanitize_non_finite(value, 0.0f);
-  const auto rounded = static_cast<int32_t>(std::lroundf(clean));
-  return static_cast<uint16_t>(std::clamp(rounded, lo, hi));
+  const float clamped =
+      std::clamp(clean, static_cast<float>(lo), static_cast<float>(hi));
+  const float biased = clamped + (clamped >= 0.0f ? 0.5f : -0.5f);
+  return std::clamp(static_cast<int32_t>(biased), lo, hi);
 }
 
-[[nodiscard]] inline int16_t ClampRoundToI16(float value, int32_t lo,
-                                             int32_t hi) noexcept {
-  const float clean = dsp::fast_math::sanitize_non_finite(value, 0.0f);
-  const auto rounded = static_cast<int32_t>(std::lroundf(clean));
-  return static_cast<int16_t>(std::clamp(rounded, lo, hi));
+[[nodiscard]] constexpr uint16_t ClampRoundToU16(float value, int32_t lo,
+                                                 int32_t hi) noexcept {
+  return static_cast<uint16_t>(ClampRoundToI32(value, lo, hi));
+}
+
+[[nodiscard]] constexpr int16_t ClampRoundToI16(float value, int32_t lo,
+                                                int32_t hi) noexcept {
+  return static_cast<int16_t>(ClampRoundToI32(value, lo, hi));
 }
 
 inline void ApplyCrossfeedCode(uint8_t code, dsp::Bs2bParams &cf) noexcept {

@@ -11,6 +11,7 @@
 #include "clak2/common.hpp"
 #include "clak2/pal/timer.hpp"
 #include "clak2/pal/uart.hpp"
+#include "clak2/platform.hpp"
 
 /// @file telemetry.hpp
 /// @brief Zero-heap NDJSON telemetry formatter and non-blocking superloop
@@ -59,7 +60,7 @@ public:
     return true;
   }
 
-  [[nodiscard]] bool AppendUint(uint32_t value) noexcept {
+  [[nodiscard]] CLAK2_AXI_COLD bool AppendUint(uint32_t value) noexcept {
     std::array<char, 10U> digits{};
     size_t count = 0U;
     do {

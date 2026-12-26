@@ -119,7 +119,7 @@ ComputeBs2bCoeffs(Bs2bParams params, float sample_rate_hz) noexcept {
       fast_math::sanitize_non_finite(params.itd_us, 0.0f), 0.0f, kBs2bMaxItdUs);
 
   constexpr float kDbToAmplitudeExponent = 1.0f / 20.0f;
-  const float ratio = std::powf(10.0f, -feed_db * kDbToAmplitudeExponent);
+  const float ratio = fast_math::exp10f(-feed_db * kDbToAmplitudeExponent);
   const float g_lo = ratio / (1.0f + ratio);
   const float b1 =
       std::expf(-2.0f * std::numbers::pi_v<float> * fcut / sample_rate_hz);

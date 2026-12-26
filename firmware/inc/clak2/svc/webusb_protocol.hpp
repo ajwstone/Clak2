@@ -261,7 +261,7 @@ private:
   }
 
   template <pal::VendorBulkTransport TTransport>
-  void FlushPendingTx(TTransport &transport) noexcept {
+  CLAK2_AXI_COLD void FlushPendingTx(TTransport &transport) noexcept {
     const auto chunk =
         std::span<const uint8_t>{tx_buf_}.subspan(tx_offset_, tx_pending_);
     const size_t written = transport.Write(chunk);
