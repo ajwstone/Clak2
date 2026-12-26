@@ -13,6 +13,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+option(CLAK2_ENABLE_LPUART "Enable LPUART1 NDJSON telemetry TX and DSP CLI RX" ON)
+
 include(CTest)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompilerOptions.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Dependencies.cmake")
@@ -41,6 +43,9 @@ endif()
 add_library(clak2_core STATIC ${CLAK2_CORE_SOURCES})
 add_library(clak2::core ALIAS clak2_core)
 
+target_compile_definitions(clak2_core PUBLIC
+  CLAK2_ENABLE_LPUART=$<BOOL:${CLAK2_ENABLE_LPUART}>
+)
 target_include_directories(clak2_core PUBLIC inc)
 target_link_libraries(clak2_core
   PUBLIC
@@ -77,7 +82,6 @@ if(CMAKE_CROSSCOMPILING)
     src/target/stm32h7/diagnostics.cpp
     src/target/stm32h7/dma.cpp
     src/target/stm32h7/flash_nvm.cpp
-    src/target/stm32h7/lpuart.cpp
     src/target/stm32h7/nvic.cpp
     src/target/stm32h7/power.cpp
     src/target/stm32h7/sai.cpp
@@ -86,6 +90,9 @@ if(CMAKE_CROSSCOMPILING)
     src/target/stm32h7/usb.cpp
     src/target/stm32h7/watchdog.cpp
   )
+  if(CLAK2_ENABLE_LPUART)
+    list(APPEND CLAK2_TARGET_DRIVER_SOURCES src/target/stm32h7/lpuart.cpp)
+  endif()
 
   add_library(clak2_target_drivers STATIC ${CLAK2_TARGET_DRIVER_SOURCES})
   add_library(clak2::target_drivers ALIAS clak2_target_drivers)

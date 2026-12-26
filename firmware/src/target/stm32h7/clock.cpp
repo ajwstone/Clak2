@@ -169,7 +169,9 @@ void Stm32H7Clock::InitializeSystemClocks() noexcept {
     LL_RCC_SetSPIClockSource(LL_RCC_SPI123_CLKSOURCE_PLL3P);
     LL_RCC_SetUSBClockSource(LL_RCC_USB_CLKSOURCE_PLL3Q);
     LL_RCC_SetADCClockSource(LL_RCC_ADC_CLKSOURCE_PLL3R);
-    LL_RCC_SetLPUARTClockSource(LL_RCC_LPUART1_CLKSOURCE_PLL3Q);
+    if constexpr (kEnableLpuart) {
+      LL_RCC_SetLPUARTClockSource(LL_RCC_LPUART1_CLKSOURCE_PLL3Q);
+    }
 
     // 13. Enable SYSCFG & VREFBUF clocks and configure 2.5V internal VREFBUF.
     LL_APB4_GRP1_EnableClock(LL_APB4_GRP1_PERIPH_SYSCFG |

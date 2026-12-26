@@ -15,6 +15,12 @@
 #define CLAK2_ARM_TARGET 0
 #endif
 
+// Optional LPUART1 NDJSON telemetry TX & serial DSP CLI RX (default ON for
+// bench/HIL builds; set -DCLAK2_ENABLE_LPUART=OFF for standalone production).
+#ifndef CLAK2_ENABLE_LPUART
+#define CLAK2_ENABLE_LPUART 1
+#endif
+
 // ===========================================================================
 // Compiler Attribute & Protection Macros for LTO, ITCM, DMA & Bare-Metal Safety
 // ===========================================================================
@@ -76,6 +82,7 @@ namespace clak2 {
 
 inline constexpr bool kIsArmTarget = (CLAK2_ARM_TARGET != 0);
 inline constexpr bool kIsHostBuild = !kIsArmTarget;
+inline constexpr bool kEnableLpuart = (CLAK2_ENABLE_LPUART != 0);
 
 #ifdef NDEBUG
 inline constexpr bool kIsReleaseBuild = true;

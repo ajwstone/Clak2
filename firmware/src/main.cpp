@@ -1,6 +1,4 @@
-#include <array>
 #include <cstdint>
-#include <span>
 #include <utility>
 
 #include "clak2/app/audio_stream_controller.hpp"
@@ -11,18 +9,14 @@
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/platform.hpp"
-#include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/preset_nvm_store.hpp"
-#include "clak2/svc/telemetry.hpp"
 #include "clak2/svc/webusb_protocol.hpp"
 #include "clak2/target/stm32h7/adc.hpp"
 #include "clak2/target/stm32h7/clock.hpp"
 #include "clak2/target/stm32h7/diagnostics.hpp"
 #include "clak2/target/stm32h7/dma.hpp"
-#include "clak2/target/stm32h7/fault_diag.hpp"
 #include "clak2/target/stm32h7/flash_nvm.hpp"
 #include "clak2/target/stm32h7/gpio_util.hpp"
-#include "clak2/target/stm32h7/lpuart.hpp"
 #include "clak2/target/stm32h7/nvic.hpp"
 #include "clak2/target/stm32h7/power.hpp"
 #include "clak2/target/stm32h7/sai.hpp"
@@ -32,6 +26,16 @@
 #include "clak2/target/stm32h7/watchdog.hpp"
 #include "clak2/usb/audio_source.hpp"
 #include "clak2/usb/vendor_bulk_driver.hpp"
+
+#if CLAK2_ENABLE_LPUART
+#include <array>
+#include <span>
+
+#include "clak2/svc/dsp_command.hpp"
+#include "clak2/svc/telemetry.hpp"
+#include "clak2/target/stm32h7/fault_diag.hpp"
+#include "clak2/target/stm32h7/lpuart.hpp"
+#endif
 
 namespace {
 
@@ -44,7 +48,9 @@ using clak2::target::stm32h7::ServiceSaiDmaIrqFlags;
 using clak2::target::stm32h7::Stm32H7Clock;
 using clak2::target::stm32h7::Stm32H7Diagnostics;
 using clak2::target::stm32h7::Stm32H7FlashNvm;
+#if CLAK2_ENABLE_LPUART
 using clak2::target::stm32h7::Stm32H7Lpuart1;
+#endif
 using clak2::target::stm32h7::Stm32H7Nvic;
 using clak2::target::stm32h7::Stm32H7PowerHardware;
 using clak2::target::stm32h7::Stm32H7Sai2Tx;
@@ -58,8 +64,10 @@ using clak2::target::stm32h7::ToDmaErrorFlags;
 using clak2::usb::TinyUsbAudioSourceDriver;
 using clak2::usb::TinyUsbVendorBulkDriver;
 
+#if CLAK2_ENABLE_LPUART
 using TelemetrySvc =
     clak2::svc::TelemetryReporter<Stm32H7Lpuart1, Stm32H7SystemTimer>;
+#endif
 
 /// @brief Cohesive DTCM-resident runtime owning all CLAK2 drivers, services,
 /// scratch buffers, and system orchestration.
@@ -74,14 +82,20 @@ struct AppRuntime {
   TinyUsbAudioSourceDriver usb_source{};
   TinyUsbVendorBulkDriver vendor_bulk{};
   Stm32H7UsbDevice usb_device{};
+#if CLAK2_ENABLE_LPUART
   Stm32H7Lpuart1 lpuart1{};
+#endif
   Stm32H7FlashNvm flash_nvm{};
   clak2::svc::PresetNvmStore<Stm32H7FlashNvm> preset_store{flash_nvm};
   clak2::app::AudioStreamScratch audio_scratch{};
+#if CLAK2_ENABLE_LPUART
   std::array<char, TelemetrySvc::kLineBufferBytes> telemetry_line_buf{};
   TelemetrySvc telemetry{lpuart1, timer, std::span<char>{telemetry_line_buf}};
+#endif
   clak2::target::stm32h7::IsrCycleTracker isr_cycles{};
+#if CLAK2_ENABLE_LPUART
   clak2::svc::DspCommandProcessor dsp_cmd{};
+#endif
   clak2::svc::WebUsbDspService webusb_svc{};
   SystemManager<Stm32H7PlatformTraits> system{{
       .power_hw = power_hw,
@@ -103,6 +117,7 @@ struct AppRuntime {
   AppRuntime(AppRuntime &&) = delete;
   AppRuntime &operator=(AppRuntime &&) = delete;
 
+#if CLAK2_ENABLE_LPUART
   [[nodiscard]] clak2::svc::TelemetrySnapshot
   BuildTelemetrySnapshot() noexcept {
     const auto fault = Stm32H7Diagnostics::ReadFaultDiagnostics();
@@ -137,6 +152,7 @@ struct AppRuntime {
         .fault_resets = has_fault ? fault.reset_count : 0U,
     };
   }
+#endif
 
   [[nodiscard]] clak2::svc::WebUsbInfoSnapshot
   BuildWebUsbInfoSnapshot() noexcept {
@@ -225,7 +241,9 @@ extern "C" CLAK2_AXI_COLD int clak2_app_main() {
   g_app.sai2.InitializePinsAndClock();
   g_app.sai_dma.Initialize();
   g_app.adc.Initialize();
+#if CLAK2_ENABLE_LPUART
   g_app.lpuart1.Initialize();
+#endif
 
   // 6. Load persisted DSP preset (safe before rails/comparators are armed),
   // read deterministic 96-bit UID, and initialize SystemManager (sets USB
@@ -247,9 +265,11 @@ extern "C" CLAK2_AXI_COLD int clak2_app_main() {
     g_app.webusb_svc.Poll(g_app.vendor_bulk,
                           g_app.system.GetAudioController().GetDspPipeline(),
                           g_app.BuildWebUsbInfoSnapshot(), nvm_save_cb);
+#if CLAK2_ENABLE_LPUART
     g_app.dsp_cmd.Poll(g_app.lpuart1, g_app.lpuart1,
                        g_app.system.GetAudioController().GetDspPipeline());
     g_app.telemetry.Poll(g_app.BuildTelemetrySnapshot());
+#endif
     (void)g_app.system.EnterSleepIfIdle();
   }
 }
