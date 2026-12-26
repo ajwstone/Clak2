@@ -40,29 +40,38 @@ if [ ! -f "src/main.cpp" ] || [ ! -f "linker/stm32h7b0.ld" ]; then
     exit 0
 fi
 
-if [ ! -f "build/compile_commands.json" ]; then
-    echo "Configuring stm32h7b0-release to generate build/compile_commands.json..."
-    cmake --preset stm32h7b0-release >/dev/null
-fi
-
 ARM_TIDY_TMPDIR=$(mktemp -d)
 trap 'rm -rf "${ARM_TIDY_TMPDIR:-}"' EXIT
 
-ARM_PROBE_CMD=()
-while IFS= read -r -d '' tok; do
-    ARM_PROBE_CMD+=("${tok}")
-done < <(python3 - "${ARM_TIDY_TMPDIR}" <<'PY'
+run_arm_tidy() {
+    local preset="$1"
+    local build_dir="$2"
+    local target_regex="$3"
+    local label="$4"
+    local tmp_sub="${ARM_TIDY_TMPDIR}/${preset}"
+    mkdir -p "${tmp_sub}"
+
+    if [ ! -f "${build_dir}/compile_commands.json" ]; then
+        echo "Configuring ${preset} to generate ${build_dir}/compile_commands.json..."
+        cmake --preset "${preset}" >/dev/null
+    fi
+
+    local probe_cmd=()
+    while IFS= read -r -d '' tok; do
+        probe_cmd+=("${tok}")
+    done < <(python3 - "${build_dir}/compile_commands.json" "${tmp_sub}" <<'PY'
 import json
 import shlex
 import sys
 from pathlib import Path
 
-out_dir = Path(sys.argv[1])
-with open("build/compile_commands.json", "r", encoding="utf-8") as f:
+in_db = Path(sys.argv[1])
+out_dir = Path(sys.argv[2])
+with open(in_db, "r", encoding="utf-8") as f:
     db = json.load(f)
 
 if not db:
-    raise SystemExit("build/compile_commands.json is empty")
+    raise SystemExit(f"{in_db} is empty")
 
 cpp_entry = next((e for e in db if e.get("file", "").endswith(".cpp")), db[0])
 cpp_tokens = shlex.split(cpp_entry["command"])
@@ -112,21 +121,24 @@ with open(out_dir / "compile_commands.json", "w", encoding="utf-8") as f:
 for tok in probe_cmd:
     sys.stdout.write(tok + "\0")
 PY
-)
+    )
 
-ARM_EXTRA_ARGS=(
-    -extra-arg=--target=thumbv7em-none-eabihf
-    -extra-arg=-nostdlibinc
-    -extra-arg=-Wno-unknown-warning-option
-    -extra-arg=-Wno-unknown-attributes
-)
-while IFS= read -r inc_dir; do
-    if [ -d "${inc_dir}" ]; then
-        ARM_EXTRA_ARGS+=("-extra-arg=-isystem${inc_dir}")
-    fi
-done < <("${ARM_PROBE_CMD[@]}" -E -x c++ - -v </dev/null 2>&1 | awk '/#include <\.\.\.> search starts here:/{flag=1;next}/End of search list/{flag=0}flag{print $1}')
+    local arm_extra_args=(
+        -extra-arg=--target=thumbv7em-none-eabihf
+        -extra-arg=-nostdlibinc
+        -extra-arg=-Wno-unknown-warning-option
+        -extra-arg=-Wno-unknown-attributes
+    )
+    while IFS= read -r inc_dir; do
+        if [ -d "${inc_dir}" ]; then
+            arm_extra_args+=("-extra-arg=-isystem${inc_dir}")
+        fi
+    done < <("${probe_cmd[@]}" -E -x c++ - -v </dev/null 2>&1 | awk '/#include <\.\.\.> search starts here:/{flag=1;next}/End of search list/{flag=0}flag{print $1}')
 
-ARM_TARGET_REGEX="${PROJECT_ROOT}/(src/main\.cpp|src/target/stm32h7/.*\.cpp)"
-echo "Running clang-tidy static analysis (ARM) on: ${ARM_TARGET_REGEX}"
-run-clang-tidy -p "${ARM_TIDY_TMPDIR}" -j "$(nproc)" "${ARM_EXTRA_ARGS[@]}" -quiet "${ARM_TARGET_REGEX}"
+    echo "Running clang-tidy static analysis (${label}) on: ${target_regex}"
+    run-clang-tidy -p "${tmp_sub}" -j "$(nproc)" "${arm_extra_args[@]}" -quiet "${target_regex}"
+}
+
+run_arm_tidy "stm32h7b0-release-lpuart" "build_lpuart" "${PROJECT_ROOT}/(src/main\.cpp|src/target/stm32h7/.*\.cpp)" "ARM LPUART=ON"
+run_arm_tidy "stm32h7b0-release" "build" "${PROJECT_ROOT}/src/main\.cpp" "ARM LPUART=OFF"
 echo "clang-tidy check completed successfully."

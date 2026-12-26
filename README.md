@@ -13,7 +13,7 @@ No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register d
 | **Clocking** | External `12.288 MHz` CMOS oscillator (`HSE_BYPASS`); `PLL1` → `122.88 MHz` CPU / `49.152 MHz` `SAI2_A`; `PLL3` → `48.000 MHz` `USB` / `SPI2` / `LPUART1` / `ADC1` (`6.0 MHz`) |
 | **Audio USB & Control** | Composite `bcdUSB 2.10` `USB_OTG_HS` embedded FS PHY (`DWC2` Slave/FIFO), UAC1 Async feedback (`AUDIO_FEEDBACK_METHOD_FIFO_COUNT`), stereo `Alt 1`: `S24_3LE` `96 kHz` (default) & `48 kHz`, `Alt 2`: `S16_LE` `48 kHz` + Interface 2 **WebUSB Vendor Bulk** (`EP 0x02`/`0x82`, `64 B`, BOS + MS OS 2.0 WinUSB) + browser studio in `web/` |
 | **DAC & Output Stage** | `PCM5122PWR` (`SPI2` Mode 1, `1.5 Mbps`, readback-verified) + `SAI2_Block_A` Master TX (`32-bit` I2S, `DMA1_Stream1` circular) + `OPA1622` (`6.35 mm` `J1` & `3.5 mm` `CN1`) |
-| **Volume & Telemetry** | `10 kΩ` potentiometer → `OPAMP1` → `ADC1` (`DMA1_Stream0`, `TIM6` `100 Hz`) superloop-only `SPI2` volume taper; `PA6` (`DAC2_OUT1`) status LED; non-blocking `LPUART1` NDJSON TX + optional DSP CLI RX (`115200 8N1`) |
+| **Volume & Telemetry** | `10 kΩ` potentiometer → `OPAMP1` → `ADC1` (`DMA1_Stream0`, `TIM6` `100 Hz`) superloop-only `SPI2` volume taper; `PA6` (`DAC2_OUT1`) status LED; optional non-blocking `LPUART1` NDJSON TX + DSP CLI RX (`115200 8N1`, `OFF` by default in `stm32h7b0-release`, `ON` in `stm32h7b0-release-lpuart` & `stm32h7b0-debug`) |
 | **Fault Protection** | `COMP1`/`COMP2` rail-drop trips (ITCM NVIC Prio `0`, `< 1 us` dual-`BSRR` shutdown & mute, latched `kRailFault`), `DTS` thermal trip (`85 °C` / `-10 °C`, Prio `3`), and `IWDG1` supervision |
 | **DSP Chain (`DspPipeline`)** | 4-stage variadic `DspChain` in single-precision FPU (`DcBlocker` → 10-band Cytomic/ZDF `SvfEq<10>` with Bell-first `ProcessPair` → BS2B / `Speaker ±30° ITD` crossfeed → branchless C¹ cubic `SoftClipper`), lock-free 2-slot double-buffered coefficients, 4-frame linear taper underrun concealment, and branchless Q31 formatting |
 | **Preset Persistence (`FLASH_NVM`)** | Internal Bank 1 Sectors 14–15 (`2 × 8 KB`, `64 × 128 B` append-only ping-pong log = `1.28M` save endurance), IEEE 802.3 CRC-32 + commit-word-last `128-bit` programming, deduplication, `2 s` cooldown, zero-underrun live save during `96 kHz` playback, and boot-only `BFHFNMIGN+FAULTMASK` torn-ECC recovery |
@@ -47,21 +47,27 @@ cd firmware
 ctest --preset host-tests
 ctest --preset host-sanitizers
 
-# 3. Build STM32H7B0 firmware (Release with Full LTO / Debug)
-cmake --preset stm32h7b0-release && cmake --build --preset stm32h7b0-release
-cmake --preset stm32h7b0-debug   && cmake --build --preset stm32h7b0-debug
+# 3. Build STM32H7B0 firmware
+#    - stm32h7b0-release        -> build/fw.elf        (default production, LPUART1 OFF, Full LTO)
+#    - stm32h7b0-release-lpuart -> build_lpuart/fw.elf (Release + LPUART1 for HIL/bench, Full LTO)
+#    - stm32h7b0-debug          -> build_debug/fw.elf  (Debug + LPUART1)
+cmake --preset stm32h7b0-release        && cmake --build --preset stm32h7b0-release
+cmake --preset stm32h7b0-release-lpuart && cmake --build --preset stm32h7b0-release-lpuart
+cmake --preset stm32h7b0-debug          && cmake --build --preset stm32h7b0-debug
 
 # 4. Run full 10-check compliance gate (zero-heap, FPU, formatting, tests, clang-tidy, LTO ELF/stack, coverage, WebUSB Node tests)
 ./scripts/verify_compliance.sh
 
-# 5. Flash via ST-LINK V3 / OpenOCD
+# 5. Flash default production build via ST-LINK V3 / OpenOCD
 openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c "adapter speed 1000; reset_config srst_only srst_nogate connect_assert_srst; program build/fw.elf verify reset exit"
 
 # 6. Run automated Hardware-in-the-Loop (HIL) suites
-python3 scripts/hil/run_hil.py --elf build/fw.elf
+#    run_hil.py requires LPUART1 (build_lpuart/fw.elf or build_debug/fw.elf); webusb_test.py works on default build/fw.elf
+python3 scripts/hil/run_hil.py --elf build_lpuart/fw.elf
 python3 scripts/hil/webusb_test.py
 
 # 7. Optional: analog loopback DSP/EQ & L/R channel checks
+#    --eq-check requires LPUART1; --lr-only works directly on default build/fw.elf
 python3 scripts/hil/audio_loopback.py --eq-check --level-dbfs -3.0
 python3 scripts/hil/audio_loopback.py --lr-only
 
@@ -73,15 +79,15 @@ cd ../web && npm test && npm run serve
 
 | Metric | Measured | Budget / Limit |
 | :--- | ---: | ---: |
-| **Flash (app partition)** | `57,464 B` (`50.1%`) | `114,688 B` (`112 KB`) |
-| **ITCM** | `22,000 B` (`33.6%`) | `65,536 B` |
-| **`AXISRAM_RX` (`.axi_text`)** | `~32.6 KB` (`~51%`) | `65,536 B` |
-| **DTCM static (`.data` + `.bss`)** | `9,540 B` (`9.0%`) | `105,472 B` |
-| **Main stack (static / live HIL)** | `2,220 B` / `592–824 B` | `8,192 B` (`4,096 B` budget) |
+| **Flash (app partition)** | `52,032 B` (`45.4%`) | `114,688 B` (`112 KB`; `+5,432 B` w/ LPUART) |
+| **ITCM** | `21,408 B` (`32.7%`) | `65,536 B` |
+| **`AXISRAM_RX` (`.axi_text`)** | `28,468 B` (`43.4%`) | `65,536 B` |
+| **DTCM static (`.data` + `.bss`)** | `8,268 B` (`7.8%`) | `105,472 B` |
+| **Main stack (static / live HIL)** | `2,140 B` / `512 B` | `8,192 B` (`4,096 B` budget) |
 | **`DMA1_Stream1` peak (`96 kHz` bypass)** | `4,305 cyc` (`35.0 us`, `3.5%`) | `122,880 cyc` (`1 ms`) |
 | **`DMA1_Stream1` peak (`96 kHz` 10-band+ITD+SC)** | `38,065 cyc` (`310 us`, `31.0%`) | `122,880 cyc` (`1 ms`) |
 | **`OTG_HS` peak** | `2,625 cyc` (`21.4 us`) | — |
-| **Compliance gate** | `10 / 10 PASS` | `199/199` C++ · `39/39` WebUSB |
+| **Compliance gate** | `10 / 10 PASS` | `199/199` C++ · `53/53` WebUSB |
 | **Host coverage (Line / Branch)** | `98.8%` / `88.0%` | `95.0%` / `80.0%` |
 | **HIL / WebUSB NVM / Loopback EQ** | `8/8 PASS` · `5/5 PASS` · `+0.00 dB` | `0.139 dB` parity, `0` underruns |
 

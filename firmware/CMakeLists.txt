@@ -13,7 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-option(CLAK2_ENABLE_LPUART "Enable LPUART1 NDJSON telemetry TX and DSP CLI RX" ON)
+option(CLAK2_ENABLE_LPUART "Enable LPUART1 NDJSON telemetry TX and DSP CLI RX" OFF)
 
 include(CTest)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompilerOptions.cmake")

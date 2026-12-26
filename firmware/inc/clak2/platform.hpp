@@ -15,10 +15,11 @@
 #define CLAK2_ARM_TARGET 0
 #endif
 
-// Optional LPUART1 NDJSON telemetry TX & serial DSP CLI RX (default ON for
-// bench/HIL builds; set -DCLAK2_ENABLE_LPUART=OFF for standalone production).
+// Optional LPUART1 NDJSON telemetry TX & serial DSP CLI RX (default OFF for
+// standalone production Release; enabled in stm32h7b0-debug and
+// stm32h7b0-release-lpuart via -DCLAK2_ENABLE_LPUART=ON).
 #ifndef CLAK2_ENABLE_LPUART
-#define CLAK2_ENABLE_LPUART 1
+#define CLAK2_ENABLE_LPUART 0
 #endif
 
 // ===========================================================================

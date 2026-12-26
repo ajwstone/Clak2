@@ -143,23 +143,23 @@ else
     FAILURES=$((FAILURES + 1))
 fi
 
-# Check 7: ARM Target Builds (Release + Production no-LPUART, Full LTO) & ELF Verification
-echo -n "Check 7 - ARM Cortex-M7 Release builds (std + prod no-LPUART, Full LTO)... "
+# Check 7: ARM Target Builds (default no-LPUART + LPUART, Full LTO) & ELF Verification
+echo -n "Check 7 - ARM Cortex-M7 Release builds (default no-LPUART + LPUART, Full LTO)... "
 if [ -f "src/main.cpp" ] && [ -f "linker/stm32h7b0.ld" ]; then
     ARM_CFG_ARGS=(--preset stm32h7b0-release)
-    PROD_CFG_ARGS=(--preset stm32h7b0-release-prod)
+    LPUART_CFG_ARGS=(--preset stm32h7b0-release-lpuart)
     if [ ${CLEAN_BUILD} -eq 1 ] || [ ! -f "build/build.ninja" ]; then
         ARM_CFG_ARGS+=(--fresh)
     fi
-    if [ ${CLEAN_BUILD} -eq 1 ] || [ ! -f "build_prod/build.ninja" ]; then
-        PROD_CFG_ARGS+=(--fresh)
+    if [ ${CLEAN_BUILD} -eq 1 ] || [ ! -f "build_lpuart/build.ninja" ]; then
+        LPUART_CFG_ARGS+=(--fresh)
     fi
     if ARM_OUT=$(
         ( [ -f "build/build.ninja" ] && [ ${CLEAN_BUILD} -eq 0 ] || cmake "${ARM_CFG_ARGS[@]}" 2>&1 ) && \
         cmake --build --preset stm32h7b0-release -j"$(nproc)" 2>&1 && \
-        ( [ -f "build_prod/build.ninja" ] && [ ${CLEAN_BUILD} -eq 0 ] || cmake "${PROD_CFG_ARGS[@]}" 2>&1 ) && \
-        cmake --build --preset stm32h7b0-release-prod -j"$(nproc)" 2>&1
-    ) && [ -f "build/fw.elf" ] && [ -f "build_prod/fw.elf" ]; then
+        ( [ -f "build_lpuart/build.ninja" ] && [ ${CLEAN_BUILD} -eq 0 ] || cmake "${LPUART_CFG_ARGS[@]}" 2>&1 ) && \
+        cmake --build --preset stm32h7b0-release-lpuart -j"$(nproc)" 2>&1
+    ) && [ -f "build/fw.elf" ] && [ -f "build_lpuart/fw.elf" ]; then
         echo -e "${GREEN}[PASSED]${NC}"
     else
         echo -e "${RED}[FAILED]${NC}"
@@ -168,18 +168,18 @@ if [ -f "src/main.cpp" ] && [ -f "linker/stm32h7b0.ld" ]; then
     fi
 
     echo -n "Check 8 - Layer 2 ELF codegen, placement & stack depth... "
-    if [ -f "build/fw.elf" ] && [ -f "build_prod/fw.elf" ]; then
+    if [ -f "build/fw.elf" ] && [ -f "build_lpuart/fw.elf" ]; then
         if ELF_OUT=$(python3 "${PROJECT_ROOT}/scripts/verify_elf.py" build/fw.elf --summary-only 2>&1) && \
-           PROD_ELF_OUT=$(python3 "${PROJECT_ROOT}/scripts/verify_elf.py" build_prod/fw.elf --summary-only 2>&1); then
-            echo -e "${GREEN}[PASSED]${NC} (std: ${ELF_OUT} | prod: ${PROD_ELF_OUT})"
+           LPUART_ELF_OUT=$(python3 "${PROJECT_ROOT}/scripts/verify_elf.py" build_lpuart/fw.elf --summary-only 2>&1); then
+            echo -e "${GREEN}[PASSED]${NC} (release: ${ELF_OUT} | lpuart: ${LPUART_ELF_OUT})"
         else
             echo -e "${RED}[FAILED]${NC}"
             echo "${ELF_OUT:-}" | tail -n 40
-            echo "${PROD_ELF_OUT:-}" | tail -n 40
+            echo "${LPUART_ELF_OUT:-}" | tail -n 40
             FAILURES=$((FAILURES + 1))
         fi
     else
-        echo -e "${RED}[FAILED] (build/fw.elf or build_prod/fw.elf missing)${NC}"
+        echo -e "${RED}[FAILED] (build/fw.elf or build_lpuart/fw.elf missing)${NC}"
         FAILURES=$((FAILURES + 1))
     fi
 else

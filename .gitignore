@@ -1,7 +1,7 @@
 **/build/
 **/build/*
 **/build_debug/
-**/build_prod/
+**/build_lpuart/
 **/build_host/
 **/build_san/
 **/build_cov/

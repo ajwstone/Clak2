@@ -12,13 +12,15 @@ firmware/.venv/bin/pip install -r firmware/scripts/hil/requirements.txt
 
 ## Usage
 
+> **LPUART1 Build Requirement**: The default production Release preset (`stm32h7b0-release` → `firmware/build/fw.elf`) builds with `CLAK2_ENABLE_LPUART=OFF`. `run_hil.py`, `audio_loopback.py --eq-check`, and `dsp_ab.py` require an LPUART-enabled image (`firmware/build_lpuart/fw.elf` or `firmware/build_debug/fw.elf`), while `webusb_test.py` and `audio_loopback.py --lr-only` work directly against `firmware/build/fw.elf`.
+
 ### With `pytest` (recommended)
 
 ```bash
-# Full run (flash firmware/build_debug/fw.elf + all 8 checks)
-pytest -v firmware/scripts/hil/ --elf firmware/build_debug/fw.elf
+# Full run (flash firmware/build_lpuart/fw.elf or build_debug/fw.elf + all 8 checks)
+pytest -v firmware/scripts/hil/ --elf firmware/build_lpuart/fw.elf
 
-# Skip flashing (test currently running image)
+# Skip flashing (test currently running LPUART-enabled image)
 pytest -v firmware/scripts/hil/ --skip-flash
 
 # Override serial port or skip ALSA playback checks
@@ -28,7 +30,7 @@ pytest -v firmware/scripts/hil/ --port /dev/ttyACM0 --skip-audio
 ### Standalone runner (auto-uses `pytest` if installed, else built-in runner)
 
 ```bash
-python3 firmware/scripts/hil/run_hil.py --elf firmware/build_debug/fw.elf
+python3 firmware/scripts/hil/run_hil.py --elf firmware/build_lpuart/fw.elf
 python3 firmware/scripts/hil/run_hil.py --skip-flash
 ```
 

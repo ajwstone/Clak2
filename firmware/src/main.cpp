@@ -5,7 +5,6 @@
 #include "clak2/app/stm32h7_platform.hpp"
 #include "clak2/app/system_manager.hpp"
 #include "clak2/bsp/board_config.hpp"
-#include "clak2/common.hpp"
 #include "clak2/dsp/dsp_pipeline.hpp"
 #include "clak2/pal/dma.hpp"
 #include "clak2/platform.hpp"
@@ -31,6 +30,7 @@
 #include <array>
 #include <span>
 
+#include "clak2/common.hpp"
 #include "clak2/svc/dsp_command.hpp"
 #include "clak2/svc/telemetry.hpp"
 #include "clak2/target/stm32h7/fault_diag.hpp"

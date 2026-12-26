@@ -9,7 +9,7 @@
     {
       "name": "stm32h7b0-debug",
       "displayName": "STM32H7B0 Target (Debug)",
-      "description": "Cross-compile firmware for STM32H7B0VBT6 MCU using ST Arm Clang (Full LLVM + Picolibc)",
+      "description": "Cross-compile firmware for STM32H7B0VBT6 MCU using ST Arm Clang (Full LLVM + Picolibc, LPUART1 enabled)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build_debug",
       "toolchainFile": "${sourceDir}/cmake/starm-clang-toolchain.cmake",
@@ -19,13 +19,14 @@
         "CMAKE_CXX_FLAGS_DEBUG": "-Og -g3 -ggdb",
         "BUILD_TESTING": "OFF",
         "CLAK2_ENABLE_LTO": "OFF",
+        "CLAK2_ENABLE_LPUART": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
     {
       "name": "stm32h7b0-release",
       "displayName": "STM32H7B0 Target (Release)",
-      "description": "Optimized production build for STM32H7B0VBT6 MCU using ST Arm Clang (Full LLVM + Picolibc, -Os global + -O3 DSP)",
+      "description": "Optimized production build for STM32H7B0VBT6 MCU using ST Arm Clang (Full LLVM + Picolibc, -Os global + -O3 DSP, LPUART1 disabled; WebUSB + Flash NVM enabled)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "toolchainFile": "${sourceDir}/cmake/starm-clang-toolchain.cmake",
@@ -35,15 +36,16 @@
         "CMAKE_CXX_FLAGS_RELEASE": "-Os -DNDEBUG",
         "BUILD_TESTING": "OFF",
         "CLAK2_ENABLE_LTO": "ON",
+        "CLAK2_ENABLE_LPUART": "OFF",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
     {
-      "name": "stm32h7b0-release-prod",
-      "displayName": "STM32H7B0 Target (Release, Production - No LPUART)",
-      "description": "Production release build without LPUART1 NDJSON telemetry or serial DSP CLI (WebUSB + Flash NVM remain enabled)",
+      "name": "stm32h7b0-release-lpuart",
+      "displayName": "STM32H7B0 Target (Release + LPUART1 Telemetry/CLI)",
+      "description": "Release build with Full LTO and LPUART1 NDJSON telemetry + serial DSP CLI enabled (for HIL and bench profiling)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build_prod",
+      "binaryDir": "${sourceDir}/build_lpuart",
       "toolchainFile": "${sourceDir}/cmake/starm-clang-toolchain.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -51,7 +53,7 @@
         "CMAKE_CXX_FLAGS_RELEASE": "-Os -DNDEBUG",
         "BUILD_TESTING": "OFF",
         "CLAK2_ENABLE_LTO": "ON",
-        "CLAK2_ENABLE_LPUART": "OFF",
+        "CLAK2_ENABLE_LPUART": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
@@ -104,8 +106,8 @@
       "configurePreset": "stm32h7b0-release"
     },
     {
-      "name": "stm32h7b0-release-prod",
-      "configurePreset": "stm32h7b0-release-prod"
+      "name": "stm32h7b0-release-lpuart",
+      "configurePreset": "stm32h7b0-release-lpuart"
     },
     {
       "name": "host-tests",
