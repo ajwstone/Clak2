@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Static C++ compliance checks
+        working-directory: firmware
+        run: |
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          checks = [
+              (
+                  "Zero heap allocation",
+                  r"(\bmalloc\b|\bcalloc\b|\brealloc\b|\bfree\b|\bnew\b|\bdelete\b|std::vector\b|std::string\b|std::list\b|std::map\b|std::unordered_map\b|std::unique_ptr\b|std::shared_ptr\b)",
+                  r"=\s*delete\s*;",
+              ),
+              (
+                  "Single-precision FPU (no double / unsuffixed float literals)",
+                  r"(\bdouble\b|[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?([^fFeEa-zA-Z0-9_]|$)|\b[0-9]+[eE][+-]?[0-9]+([^fFa-zA-Z0-9_]|$))",
+                  r'operator\s*""\s*_[A-Za-z0-9_]+\s*\(\s*long\s+double\b',
+              ),
+              (
+                  "No unsafe -ffast-math / Ofast / CMSIS-DSP biquads",
+                  r"(arm_biquad_cascade|optimize\s*\(\s*\"Ofast\"|-ffast-math|-ffinite-math-only)",
+                  None,
+              ),
+          ]
+
+          files = []
+          for root_name in ("inc", "src"):
+              root = Path(root_name)
+              if root.exists():
+                  for p in sorted(root.rglob("*")):
+                      if p.suffix in {".hpp", ".cpp", ".h", ".c"} and p.is_file():
+                          files.append(p)
+
+          failed = False
+          for name, pat_str, excl_str in checks:
+              pattern = re.compile(pat_str)
+              exclude = re.compile(excl_str) if excl_str else None
+              hits = []
+              for p in files:
+                  raw = p.read_text(encoding="utf-8", errors="ignore")
+                  stripped = re.sub(
+                      r"/\*.*?\*/",
+                      lambda m: "\n" * m.group(0).count("\n"),
+                      raw,
+                      flags=re.DOTALL,
+                  )
+                  stripped = re.sub(r"//.*$", "", stripped, flags=re.MULTILINE)
+                  stripped = re.sub(r'"(?:\\.|[^"\\])*"', '""', stripped)
+                  for line_no, line in enumerate(stripped.splitlines(), start=1):
+                      if pattern.search(line) and (exclude is None or not exclude.search(line)):
+                          hits.append(f"{p}:{line_no}: {line.strip()}")
+              if hits:
+                  print(f"FAILED: {name}")
+                  print("\n".join(hits))
+                  failed = True
+              else:
+                  print(f"PASSED: {name}")
+
+          if failed:
+              sys.exit(1)
+          PY
+          python3 scripts/scan_modernization_candidates.py --strict
+
+      - name: Host C++23 unit tests and sanitizers (ASan/UBSan)
+        run: ./firmware/scripts/run_host_tests.sh
+
+      - name: Host test coverage gate
+        working-directory: firmware
+        run: |
+          cmake --preset host-coverage
+          cmake --build --preset host-coverage -j"$(nproc)"
+          ctest --preset host-coverage --output-on-failure
+          python3 scripts/check_coverage.py --build-dir build_cov --min-line 95.0 --min-branch 80.0
+
+      - name: WebUSB Studio Node and protocol contract tests
+        working-directory: web
+        run: CLAK2_REQUIRE_CONTRACT=1 node --test test/*.test.js
