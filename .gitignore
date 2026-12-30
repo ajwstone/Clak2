@@ -31,3 +31,7 @@ compile_commands.json
 !/.vscode/extensions.json
 **/__pycache__/
 *.py[cod]
+
+# Vendor reference PDFs (keep locally; see hardware/reference/README.md)
+hardware/reference/*.pdf
+hardware/reference/*.PDF

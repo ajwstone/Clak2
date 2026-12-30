@@ -6,7 +6,8 @@
       "title": "OPA1622 SoundPlus\u2122 High-Fidelity, Bipolar-Input,\t Audio Operational Amplifier datasheet (Rev. B)",
       "revision": "unknown",
       "page_count": 34,
-      "sha256": "097e1655692f114972033b9cd6cfcd924a4004a0ceaf878009e4dd1bbc5623ac"
+      "sha256": "097e1655692f114972033b9cd6cfcd924a4004a0ceaf878009e4dd1bbc5623ac",
+      "url": "https://www.ti.com/lit/ds/symlink/opa1622.pdf"
     },
     {
       "doc_id": "PCM5122",
@@ -14,7 +15,8 @@
       "title": "PCM512x 2-VRMS\t DirectPath\u2122, 112-dB and 106-dB Audio Stereo DACs\t With 32-Bit, 384-kHz PCM Interface datasheet (Rev. C)",
       "revision": "unknown",
       "page_count": 121,
-      "sha256": "189307ed36285264d1f0d2bdc11a4f0aba704f9eaf9125f7e4bc3c053513d07c"
+      "sha256": "189307ed36285264d1f0d2bdc11a4f0aba704f9eaf9125f7e4bc3c053513d07c",
+      "url": "https://www.ti.com/lit/ds/symlink/pcm5122.pdf"
     },
     {
       "doc_id": "PM0253",
@@ -22,7 +24,8 @@
       "title": "STM32F7 Series and STM32H7 Series Cortex\u00ae-M7 processor programming manual",
       "revision": "PM0253 Rev 5",
       "page_count": 254,
-      "sha256": "6fd4bf47a4d6a01441fe6fa11ea3e86772f0e72e3ce9c1b21b0c715ec7f619b4"
+      "sha256": "6fd4bf47a4d6a01441fe6fa11ea3e86772f0e72e3ce9c1b21b0c715ec7f619b4",
+      "url": "https://www.st.com/resource/en/programming_manual/pm0253-stm32f7-series-and-stm32h7-series-cortexm7-processor-programming-manual-stmicroelectronics.pdf"
     },
     {
       "doc_id": "RM0455",
@@ -30,7 +33,8 @@
       "title": "STM32H7A3/7B3 and STM32H7B0 Value line advanced Arm\u00ae-based 32-bit MCUs - Reference manual",
       "revision": "RM0455 Rev 12",
       "page_count": 2971,
-      "sha256": "ef05ba72ee58f009e2ff5c79a876213c7de8f2ea81361cd470471f91439241c5"
+      "sha256": "ef05ba72ee58f009e2ff5c79a876213c7de8f2ea81361cd470471f91439241c5",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0455-stm32h7a37b3-and-stm32h7b0-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf"
     },
     {
       "doc_id": "DS13196",
@@ -38,7 +42,8 @@
       "title": "Datasheet - STM32H7B0xB - 32-bit Arm\u00ae Cortex\u00ae-M7 280 MHz MCUs, 128-Kbyte Flash memory, 1.4-Mbyte RAM, 46 com. and analog interfaces, SMPS, crypto",
       "revision": "DS13196 - Rev 7 - May 2022",
       "page_count": 205,
-      "sha256": "e7743cc5e4af9bbb7385815e0ba75974a1816c7900c9e8414d9c7b40bfd20b3f"
+      "sha256": "e7743cc5e4af9bbb7385815e0ba75974a1816c7900c9e8414d9c7b40bfd20b3f",
+      "url": "https://www.st.com/resource/en/datasheet/stm32h7b0vb.pdf"
     },
     {
       "doc_id": "TPS65131",
@@ -46,7 +51,8 @@
       "title": "TPS6513x Dual, Positive and Negative Output DC-DC Converter datasheet (Rev. E)",
       "revision": "unknown",
       "page_count": 37,
-      "sha256": "9b01060b311daafbcd5078c015c836bab5fb0745594a447dacb472e0708ce796"
+      "sha256": "9b01060b311daafbcd5078c015c836bab5fb0745594a447dacb472e0708ce796",
+      "url": "https://www.ti.com/lit/ds/symlink/tps65131.pdf"
     },
     {
       "doc_id": "TPS7A8300",
@@ -54,7 +60,8 @@
       "title": "TPS7A8300 2-A, 6-\u00b5VRMS,\t RF, LDO Voltage Regulator datasheet (Rev. F)",
       "revision": "unknown",
       "page_count": 47,
-      "sha256": "84131092a593a2ef17e4860fae821d229d225433d4f9311c4122b6ed7fd0db03"
+      "sha256": "84131092a593a2ef17e4860fae821d229d225433d4f9311c4122b6ed7fd0db03",
+      "url": "https://www.ti.com/lit/ds/symlink/tps7a8300.pdf"
     }
   ]
 }

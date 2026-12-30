@@ -32,7 +32,7 @@ No RTOS, zero heap allocation, STM32 Low-Layer (`LL`) + minimal CMSIS register d
 │   ├── scripts/         # Compliance checks, ELF/stack audit, coverage gate, hardware-doc query, HIL suite
 │   └── docs/            # Normative specs, architecture map, bench baseline, review standard
 ├── web/                 # Zero-dependency WebUSB DSP Studio (native ES modules + Node tests)
-├── hardware/            # PCB schematics, BOM, Gerbers, and reference PDFs
+├── hardware/            # PCB schematics, BOM, Gerbers, and datasheet reference manifest
 └── util/                # Supporting utilities
 ```
 
@@ -98,4 +98,5 @@ cd ../web && npm test && npm run serve
 - [Bench Verification & Baseline (`bench_verification.md`)](firmware/docs/bench_verification.md) — telemetry contract, HIL acceptance criteria, loopback results
 - [HIL Runner Guide (`scripts/hil/README.md`)](firmware/scripts/hil/README.md) — pytest/standalone HIL, `webusb_test.py`, `dsp_ab.py`, and `audio_loopback.py` usage
 - [WebUSB DSP Studio (`web/README.md`)](web/README.md) — browser studio setup, Linux udev rule, tests, and module architecture
+- [Hardware Reference Datasheets](hardware/reference/README.md) — official vendor datasheet links, revisions, and SHA-256 manifest
 - [Agent & Execution Guidelines](AGENTS.md) · [Firmware Guidelines](firmware/AGENTS.md)
