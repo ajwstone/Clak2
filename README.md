@@ -100,3 +100,9 @@ cd ../web && npm test && npm run serve
 - [WebUSB DSP Studio (`web/README.md`)](web/README.md) — browser studio setup, Linux udev rule, tests, and module architecture
 - [Hardware Reference Datasheets](hardware/reference/README.md) — official vendor datasheet links, revisions, and SHA-256 manifest
 - [Agent & Execution Guidelines](AGENTS.md) · [Firmware Guidelines](firmware/AGENTS.md)
+
+## License
+
+- **Software** (`firmware/`, `web/`, `util/`): [MIT License](LICENSE) (`Copyright (c) 2026 ajwstone`).
+- **Hardware** (`hardware/` — schematics, BOM, Gerbers, PCB assets): [CERN Open Hardware Licence Version 2 – Permissive (`CERN-OHL-P-2.0`)](hardware/LICENSE).
+- **Third-party submodules** (`firmware/ext/`): governed by their respective upstream licenses (ST CMSIS/HAL, TinyUSB, GoogleTest).
