@@ -85,6 +85,6 @@ For LPUART debug builds, automated HIL suites, and analog loopback measurements,
 
 ## License
 
-- **Software** (`firmware/`, `web/`, `util/`): [MIT License](LICENSE) (`Copyright (c) 2026 ajwstone`).
+- **Software** (`firmware/`, `web/`, `util/`): [MIT License](LICENSE-MIT) (`Copyright (c) 2026 ajwstone`).
 - **Hardware** (`hardware/` — schematics, BOM, Gerbers, PCB assets): [CERN Open Hardware Licence Version 2 – Permissive (`CERN-OHL-P-2.0`)](hardware/LICENSE).
 - **Third-party submodules** (`firmware/ext/`): governed by their respective upstream licenses (ST CMSIS/HAL, TinyUSB, GoogleTest).
