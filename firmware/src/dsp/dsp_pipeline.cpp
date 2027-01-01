@@ -10,6 +10,10 @@
 #include "clak2/dsp/sample_conversion.hpp"
 #include "clak2/platform.hpp"
 
+/// @file dsp_pipeline.cpp
+/// @brief Hot-path DSP pipeline execution, underrun taper concealment, and
+/// Q31 output formatting.
+
 namespace clak2::dsp {
 
 namespace {

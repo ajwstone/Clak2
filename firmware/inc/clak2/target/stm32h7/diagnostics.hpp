@@ -147,14 +147,20 @@ public:
                                        end.usb_total));
   }
 
+  /// @brief Returns the peak wall-clock cycle duration recorded for the
+  /// Priority-2 DMA ISR (including any Priority-1 preemption).
   [[nodiscard]] uint32_t GetDmaWallMaxCycles() const noexcept {
     return dma_wall_max_cycles_.load(std::memory_order_relaxed);
   }
 
+  /// @brief Returns the peak preemption-isolated CPU cycle duration recorded
+  /// for the Priority-2 DMA ISR.
   [[nodiscard]] uint32_t GetDmaCpuMaxCycles() const noexcept {
     return dma_cpu_max_cycles_.load(std::memory_order_relaxed);
   }
 
+  /// @brief Returns the peak cycle duration recorded for the Priority-1 USB
+  /// ISR.
   [[nodiscard]] uint32_t GetUsbMaxCycles() const noexcept {
     return usb_max_cycles_.load(std::memory_order_relaxed);
   }

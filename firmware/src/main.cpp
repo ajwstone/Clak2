@@ -37,6 +37,10 @@
 #include "clak2/target/stm32h7/lpuart.hpp"
 #endif
 
+/// @file main.cpp
+/// @brief STM32H7B0 application entry point, AppRuntime wiring, superloop, and
+/// hardware ISR handlers.
+
 namespace {
 
 using clak2::app::Stm32H7PlatformTraits;

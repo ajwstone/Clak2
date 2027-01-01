@@ -1,3 +1,7 @@
+% Solves STM32H7B0 fractional PLL factors (m, n, frac, p) for a 12.288 MHz HSE
+% targeting 24.576 / 49.152 / 98.304 MHz audio kernel clocks under the < 80 MHz
+% VOS2 ceiling and [128, 560] MHz VCO range.
+
 var 1..63: m;
 var 8..420: n;
 var 2..128: p;

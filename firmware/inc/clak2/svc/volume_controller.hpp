@@ -56,8 +56,8 @@ public:
   VolumeController(VolumeController &&) = delete;
   VolumeController &operator=(VolumeController &&) = delete;
 
-  /// @brief Samples ADC at 100 Hz, applies EMA + hysteresis, and updates DAC
-  /// volume if changed.
+  /// @brief Polls the latest ADC reading at 100 Hz, applies EMA + hysteresis,
+  /// and updates DAC volume if changed.
   /// @return true if a new SPI volume write succeeded, false if skipped, or
   /// std::unexpected on SPI failure.
   [[nodiscard]] std::expected<bool, drv::Pcm5122Error>

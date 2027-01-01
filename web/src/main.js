@@ -85,6 +85,12 @@ const el = {
   toastWrap: requireEl("toastWrap"),
 };
 
+/**
+ * @param {string} msg
+ * @param {import("./controller.js").ToastKind} [kind="info"]
+ * @param {number} [durationMs=3600]
+ * @returns {void}
+ */
 function showToast(msg, kind = "info", durationMs = 3600) {
   const node = document.createElement("div");
   node.className = `toast ${kind}`;
@@ -93,6 +99,12 @@ function showToast(msg, kind = "info", durationMs = 3600) {
   window.setTimeout(() => node.remove(), durationMs);
 }
 
+/**
+ * @param {string} filename
+ * @param {string} content
+ * @param {string} [mimeType="text/plain;charset=utf-8"]
+ * @returns {void}
+ */
 function downloadTextFile(filename, content, mimeType = "text/plain;charset=utf-8") {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -103,6 +115,9 @@ function downloadTextFile(filename, content, mimeType = "text/plain;charset=utf-
   URL.revokeObjectURL(url);
 }
 
+/**
+ * @returns {void}
+ */
 function buildCrossfeedOptions() {
   el.selCrossfeed.replaceChildren();
   for (const preset of CROSSFEED_PRESETS) {
@@ -116,6 +131,10 @@ function buildCrossfeedOptions() {
 /** @type {Array<{tr: HTMLTableRowElement, selType: HTMLSelectElement, numFreq: HTMLInputElement, numQ: HTMLInputElement, rngGain: HTMLInputElement, numGain: HTMLInputElement}>} */
 const bandRows = [];
 
+/**
+ * @param {AppController} controller
+ * @returns {void}
+ */
 function buildEqTable(controller) {
   el.eqTableBody.replaceChildren();
   bandRows.length = 0;
@@ -234,12 +253,22 @@ function buildEqTable(controller) {
   }
 }
 
+/**
+ * @param {HTMLInputElement} input
+ * @param {string} value
+ * @returns {void}
+ */
 function setValueIfUnfocused(input, value) {
   if (document.activeElement !== input) {
     input.value = value;
   }
 }
 
+/**
+ * @param {import("./profiles.js").ProfileEntry[]} profiles
+ * @param {AppController} controller
+ * @returns {void}
+ */
 function renderProfiles(profiles, controller) {
   el.profileList.replaceChildren();
   if (profiles.length === 0) {
@@ -291,6 +320,12 @@ function renderProfiles(profiles, controller) {
   });
 }
 
+/**
+ * @param {import("./controller.js").AppSnapshot} snap
+ * @param {BodePlot} bodePlot
+ * @param {AppController} controller
+ * @returns {void}
+ */
 function renderSnapshot(snap, bodePlot, controller) {
   // Connection controls & status pill
   el.btnConnect.disabled = snap.connected;
@@ -377,9 +412,7 @@ function renderSnapshot(snap, bodePlot, controller) {
   renderProfiles(snap.profiles, controller);
 }
 
-// ---------------------------------------------------------------------------
-// Wire everything together
-// ---------------------------------------------------------------------------
+// Bootstrap & event wiring
 const transport = new Clak2Transport();
 const profiles = new ProfileStore();
 

@@ -34,7 +34,52 @@ function mergeBytes(a, b) {
   return merged;
 }
 
+/**
+ * @typedef {object} UsbOutResult
+ * @property {string} status
+ * @property {number} [bytesWritten]
+ */
+
+/**
+ * @typedef {object} UsbInResult
+ * @property {string} status
+ * @property {DataView | null} [data]
+ */
+
+/**
+ * @typedef {object} UsbDeviceLike
+ * @property {number} [vendorId]
+ * @property {number} [productId]
+ * @property {string} [productName]
+ * @property {boolean} [opened]
+ * @property {unknown | null} configuration
+ * @property {() => Promise<void>} open
+ * @property {() => Promise<void>} close
+ * @property {(configurationValue: number) => Promise<void>} selectConfiguration
+ * @property {(interfaceNumber: number) => Promise<void>} claimInterface
+ * @property {(interfaceNumber: number) => Promise<void>} releaseInterface
+ * @property {(endpointNumber: number, data: BufferSource) => Promise<UsbOutResult>} transferOut
+ * @property {(endpointNumber: number, length: number) => Promise<UsbInResult>} transferIn
+ */
+
+/**
+ * @typedef {object} UsbDisconnectEvent
+ * @property {UsbDeviceLike} [device]
+ */
+
+/**
+ * @typedef {object} UsbLike
+ * @property {(options: { filters: Array<{ vendorId?: number, productId?: number }> }) => Promise<UsbDeviceLike>} requestDevice
+ * @property {() => Promise<UsbDeviceLike[]>} [getDevices]
+ * @property {(type: string, listener: (ev: UsbDisconnectEvent) => void) => void} [addEventListener]
+ * @property {(type: string, listener: (ev: UsbDisconnectEvent) => void) => void} [removeEventListener]
+ */
+
+/** Serialized WebUSB bulk RPC transport for CLAK2. */
 export class Clak2Transport {
+  /**
+   * @param {{ usb?: UsbLike | null }} [options]
+   */
   constructor({ usb = globalThis.navigator?.usb ?? null } = {}) {
     this.usb = usb;
     this.device = null;
@@ -46,18 +91,30 @@ export class Clak2Transport {
     this._disconnectCallback = null;
   }
 
+  /**
+   * @returns {boolean}
+   */
   isSupported() {
     return Boolean(this.usb && typeof this.usb.requestDevice === "function");
   }
 
+  /**
+   * @returns {boolean}
+   */
   isConnected() {
     return this.connected && this.device !== null;
   }
 
+  /**
+   * @returns {string}
+   */
   getDeviceName() {
     return this.device?.productName || "CLAK2";
   }
 
+  /**
+   * @returns {Promise<UsbDeviceLike[]>}
+   */
   async getAuthorizedDevices() {
     if (!this.usb || typeof this.usb.getDevices !== "function") {
       return [];
@@ -66,6 +123,10 @@ export class Clak2Transport {
     return devices.filter((d) => d.vendorId === USB_VID && d.productId === USB_PID);
   }
 
+  /**
+   * @param {(device: UsbDeviceLike) => void} cb
+   * @returns {void}
+   */
   attachDisconnectListener(cb) {
     this.detachDisconnectListener();
     if (!this.usb || typeof this.usb.addEventListener !== "function") {
@@ -85,6 +146,9 @@ export class Clak2Transport {
     this.usb.addEventListener("disconnect", this._onDisconnectBound);
   }
 
+  /**
+   * @returns {void}
+   */
   detachDisconnectListener() {
     if (
       this.usb &&
@@ -97,6 +161,10 @@ export class Clak2Transport {
     this._disconnectCallback = null;
   }
 
+  /**
+   * @param {UsbDeviceLike | null} [existingDevice=null]
+   * @returns {Promise<UsbDeviceLike>}
+   */
   async connect(existingDevice = null) {
     if (!this.isSupported() && !existingDevice) {
       throw new Error("WebUSB is not supported in this browser. Use Chromium, Chrome, or Edge.");
@@ -131,6 +199,9 @@ export class Clak2Transport {
     return device;
   }
 
+  /**
+   * @returns {Promise<void>}
+   */
   async disconnect() {
     const dev = this.device;
     this.device = null;
@@ -166,6 +237,12 @@ export class Clak2Transport {
     return current;
   }
 
+  /**
+   * @param {number} opcode
+   * @param {Uint8Array} [payload]
+   * @param {{ maxReads?: number }} [options]
+   * @returns {Promise<Uint8Array>}
+   */
   async sendCommand(opcode, payload = new Uint8Array(0), { maxReads = 8 } = {}) {
     return this.#enqueue(async () => {
       if (!this.device || !this.connected) {
@@ -218,6 +295,9 @@ export class Clak2Transport {
     });
   }
 
+  /**
+   * @returns {Promise<import("./protocol.js").DeviceInfo>}
+   */
   async getInfo() {
     const rsp = await this.sendCommand(OPCODE.GET_INFO);
     if (rsp.byteLength !== INFO_PAYLOAD_BYTES) {
@@ -226,6 +306,9 @@ export class Clak2Transport {
     return decodeInfo(rsp);
   }
 
+  /**
+   * @returns {Promise<import("./protocol.js").DspConfig>}
+   */
   async getDspConfig() {
     const rsp = await this.sendCommand(OPCODE.GET_DSP_CONFIG);
     if (rsp.byteLength !== DSP_CONFIG_BYTES) {
@@ -234,14 +317,23 @@ export class Clak2Transport {
     return decodeDspConfig(rsp);
   }
 
+  /**
+   * @param {import("./protocol.js").DspConfig} cfg
+   * @returns {Promise<{ status: number, config: import("./protocol.js").DspConfig | null }>}
+   */
   async setDspConfig(cfg) {
     const rsp = await this.sendCommand(OPCODE.SET_DSP_CONFIG, encodeDspConfig(cfg));
     if (rsp.byteLength === 1 + DSP_CONFIG_BYTES) {
-      return { status: rsp[0], config: decodeDspConfig(rsp, 1) };
+      return { status: rsp[0] ?? 0xff, config: decodeDspConfig(rsp, 1) };
     }
     return { status: rsp[0] ?? 0xff, config: null };
   }
 
+  /**
+   * @param {number} bandIdx
+   * @param {import("./protocol.js").EqBand} band
+   * @returns {Promise<{ status: number, bandIdx: number, band: import("./protocol.js").EqBand | null }>}
+   */
   async setEqBand(bandIdx, band) {
     const rsp = await this.sendCommand(OPCODE.SET_EQ_BAND, encodeSetEqBand(bandIdx, band));
     if (rsp.byteLength === 9) {
@@ -250,22 +342,32 @@ export class Clak2Transport {
     return { status: rsp[0] ?? 0xff, bandIdx, band: null };
   }
 
+  /**
+   * @param {import("./protocol.js").GlobalsConfig | import("./protocol.js").DspConfig} cfg
+   * @returns {Promise<{ status: number, globals: import("./protocol.js").GlobalsConfig | null }>}
+   */
   async setGlobal(cfg) {
     const rsp = await this.sendCommand(OPCODE.SET_GLOBAL, encodeGlobals(cfg));
     if (rsp.byteLength === 7) {
-      return { status: rsp[0], globals: decodeGlobals(rsp, 1) };
+      return { status: rsp[0] ?? 0xff, globals: decodeGlobals(rsp, 1) };
     }
     return { status: rsp[0] ?? 0xff, globals: null };
   }
 
+  /**
+   * @returns {Promise<{ status: number, config: import("./protocol.js").DspConfig | null }>}
+   */
   async resetDsp() {
     const rsp = await this.sendCommand(OPCODE.RESET_DSP);
     if (rsp.byteLength === 1 + DSP_CONFIG_BYTES) {
-      return { status: rsp[0], config: decodeDspConfig(rsp, 1) };
+      return { status: rsp[0] ?? 0xff, config: decodeDspConfig(rsp, 1) };
     }
     return { status: rsp[0] ?? 0xff, config: null };
   }
 
+  /**
+   * @returns {Promise<import("./protocol.js").NvmSaveResponse>}
+   */
   async nvmSave() {
     const rsp = await this.sendCommand(OPCODE.NVM_SAVE);
     return decodeNvmSaveResponse(rsp);

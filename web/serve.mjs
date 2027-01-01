@@ -1,3 +1,4 @@
+// @ts-check
 import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -16,6 +17,9 @@ const MIME_TYPES = Object.freeze({
 /**
  * Safely resolves a URL pathname under `webRoot`.
  * Returns `null` for null bytes, invalid URI encoding, or traversal outside `webRoot`.
+ * @param {string} webRoot
+ * @param {string} urlPath
+ * @returns {string | null}
  */
 export function resolveStaticPath(webRoot, urlPath) {
   if (typeof urlPath !== "string") {
@@ -42,6 +46,12 @@ export function resolveStaticPath(webRoot, urlPath) {
   return candidate;
 }
 
+/**
+ * Resolves the HTTP listen port from CLI flags (`--port`) or `env.PORT`, defaulting to 8080.
+ * @param {string[]} argv
+ * @param {Record<string, string | undefined>} env
+ * @returns {number}
+ */
 function parsePort(argv, env) {
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--port" && argv[i + 1]) {
@@ -60,6 +70,11 @@ function parsePort(argv, env) {
   return 8080;
 }
 
+/**
+ * Creates a local static HTTP server rooted at `webRoot`.
+ * @param {string} webRoot
+ * @returns {http.Server}
+ */
 export function createStaticServer(webRoot) {
   return http.createServer(async (req, res) => {
     if (req.method !== "GET" && req.method !== "HEAD") {

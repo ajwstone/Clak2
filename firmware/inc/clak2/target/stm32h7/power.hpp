@@ -42,8 +42,9 @@ public:
   Stm32H7PowerHardware(Stm32H7PowerHardware &&) = delete;
   Stm32H7PowerHardware &operator=(Stm32H7PowerHardware &&) = delete;
 
-  /// @brief Configures GPIO outputs, DAC1 internal rail references, DAC2 LED
-  /// output, COMP1/COMP2 (with EXTI masked), and DTS thermal thresholds.
+  /// @brief Enables analog/GPIO peripheral clocks and configures DAC1 internal
+  /// rail references, DAC2 LED output, COMP1/COMP2 (with EXTI masked), and DTS
+  /// thermal thresholds.
   void InitializeAnalogAndMonitoring() noexcept;
 
   /// @brief Drives `RAIL_PWR_SV` (`PE3`) atomically via `GPIOE->BSRR`.
@@ -59,7 +60,8 @@ public:
   /// falling-edge triggers and IMR1, and enables `COMP_IRQn` at Priority 0.
   void ArmComparators() noexcept;
 
-  /// @brief Masks EXTI 20/21 in `EXTI->IMR1` and clears pending flags.
+  /// @brief Disables `COMP_IRQn` and clears its pending NVIC flag, masks EXTI
+  /// 20/21 in `EXTI->IMR1`, and clears pending EXTI flags.
   void DisarmComparators() noexcept;
 
   /// @brief Returns true when both `COMP1` and `COMP2` outputs read HIGH.

@@ -1,0 +1,11 @@
+CompileFlags:
+  CompilationDatabase: firmware/build_host
+  Remove:
+    - -Wno-volatile
+    - -Wcast-align=strict
+    - -Wduplicated-cond
+    - -Wduplicated-branches
+    - -Wlogical-op
+    - -Wno-psabi
+  Add:
+    - -Wno-unknown-warning-option

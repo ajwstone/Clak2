@@ -85,8 +85,9 @@ void ClearFlashFlags(uint32_t mask) noexcept {
   DataSyncBarrier();
 }
 
-// Guarded against double-unlock: per RM0455 §4.3.9, writing KEYR1 while
-// FLASH_CR1 is already unlocked permanently locks Bank 1 until system reset.
+// Guarded against double-unlock: per RM0455 §4.5.1 / §4.9.4 (FLASH_CR1.LOCK1),
+// writing KEYR1 while FLASH_CR1 is already unlocked permanently locks Bank 1
+// until system reset.
 [[nodiscard]] bool UnlockFlashBank1() noexcept {
   if ((FLASH->CR1 & FLASH_CR_LOCK) != 0U) {
     FLASH->KEYR1 = kFlashKey1;
@@ -140,7 +141,7 @@ bool Stm32H7FlashNvm::ReadWord128Safe(
 
   ClearFlashFlags(kFlashClearEccMask);
 
-  // Per PM0253 §2.5.3 / RM0455 §4.7.6: BFHFNMIGN ignores synchronous data
+  // Per PM0253 §4.3.7 / RM0455 §4.7.6: BFHFNMIGN ignores synchronous data
   // BusFaults only when running at priority -1 (FAULTMASK=1) or -2, allowing
   // a torn 128-bit Flash word to be probed safely while still latching
   // FLASH_SR1.DBECCERR.

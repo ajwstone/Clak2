@@ -11,6 +11,10 @@
 #include "clak2/common.hpp"
 #include "clak2/dsp/fast_math.hpp"
 
+/// @file bs2b_crossfeed.hpp
+/// @brief Bauer (BS2B) pure-IIR and 2nd-order delayed-difference ITD headphone
+/// crossfeed stage.
+
 namespace clak2::dsp {
 
 /// @brief Standard BS2B / Bauer and delayed-difference ITD headphone crossfeed

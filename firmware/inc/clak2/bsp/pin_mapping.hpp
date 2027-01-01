@@ -4,6 +4,10 @@
 
 #include "clak2/platform.hpp"
 
+/// @file pin_mapping.hpp
+/// @brief LQFP100 GPIO pin assignments, alternate functions, and atomic
+/// emergency mute/shutdown helpers.
+
 namespace clak2::bsp::pins {
 
 /// @brief Portable GPIO port identifier for STM32H7B0VBT6 (LQFP100).

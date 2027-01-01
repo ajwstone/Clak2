@@ -143,7 +143,7 @@ else
     FAILURES=$((FAILURES + 1))
 fi
 
-# Check 7: ARM Target Builds (default no-LPUART + LPUART, Full LTO) & ELF Verification
+# Check 7: ARM Target Builds (default no-LPUART + LPUART, Full LTO)
 echo -n "Check 7 - ARM Cortex-M7 Release builds (default no-LPUART + LPUART, Full LTO)... "
 if [ -f "src/main.cpp" ] && [ -f "linker/stm32h7b0.ld" ]; then
     ARM_CFG_ARGS=(--preset stm32h7b0-release)
@@ -167,6 +167,7 @@ if [ -f "src/main.cpp" ] && [ -f "linker/stm32h7b0.ld" ]; then
         FAILURES=$((FAILURES + 1))
     fi
 
+    # Check 8: Layer 2 ELF Codegen, Placement & Stack Depth
     echo -n "Check 8 - Layer 2 ELF codegen, placement & stack depth... "
     if [ -f "build/fw.elf" ] && [ -f "build_lpuart/fw.elf" ]; then
         if ELF_OUT=$(python3 "${PROJECT_ROOT}/scripts/verify_elf.py" build/fw.elf --summary-only 2>&1) && \

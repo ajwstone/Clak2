@@ -75,6 +75,20 @@
  * @property {number | null} versionMismatch
  */
 
+/**
+ * @typedef {object} SetEqBandAck
+ * @property {number} status
+ * @property {number} bandIdx
+ * @property {EqBand} band
+ */
+
+/**
+ * @typedef {object} PowerStateMeta
+ * @property {number} id
+ * @property {string} label
+ * @property {string} severity
+ */
+
 export const USB_VID = 0xcafe;
 export const USB_PID = 0x4010;
 export const USB_ITF_VENDOR = 2;
@@ -218,7 +232,17 @@ export function finiteOr(value, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} [len=bytes.length]
+ * @returns {number}
+ */
 export function computeCrc32(bytes, len = bytes.length) {
+  if (!Number.isInteger(len) || len < 0 || len > bytes.length) {
+    throw new RangeError(
+      `CRC-32 length ${len} out of bounds for buffer of length ${bytes.length}`,
+    );
+  }
   let crc = 0xffffffff;
   for (let i = 0; i < len; i += 1) {
     crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
@@ -291,6 +315,10 @@ export function cloneConfig(cfg) {
 
 /**
  * Compares two configs by their canonical sanitized wire representation.
+ *
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
  */
 export function configEquals(a, b) {
   const ca = sanitizeConfig(a);
@@ -342,6 +370,10 @@ function decodeEqBandCanonical(view, off) {
   });
 }
 
+/**
+ * @param {DspConfig} cfg
+ * @returns {Uint8Array}
+ */
 export function encodeDspConfig(cfg) {
   const c = sanitizeConfig(cfg);
   const buf = new Uint8Array(DSP_CONFIG_BYTES);
@@ -358,6 +390,11 @@ export function encodeDspConfig(cfg) {
   return buf;
 }
 
+/**
+ * @param {Uint8Array} payload
+ * @param {number} [off=0]
+ * @returns {DspConfig}
+ */
 export function decodeDspConfig(payload, off = 0) {
   assertBytesAvailable(payload, off, DSP_CONFIG_BYTES, "decodeDspConfig");
   const view = new DataView(payload.buffer, payload.byteOffset + off, DSP_CONFIG_BYTES);
@@ -374,6 +411,10 @@ export function decodeDspConfig(payload, off = 0) {
   });
 }
 
+/**
+ * @param {GlobalsConfig | DspConfig} cfg
+ * @returns {Uint8Array}
+ */
 export function encodeGlobals(cfg) {
   const c = sanitizeConfig(cfg);
   const buf = new Uint8Array(GLOBAL_BYTES);
@@ -386,6 +427,11 @@ export function encodeGlobals(cfg) {
   return buf;
 }
 
+/**
+ * @param {Uint8Array} payload
+ * @param {number} [off=0]
+ * @returns {GlobalsConfig}
+ */
 export function decodeGlobals(payload, off = 0) {
   assertBytesAvailable(payload, off, GLOBAL_BYTES, "decodeGlobals");
   const view = new DataView(payload.buffer, payload.byteOffset + off, GLOBAL_BYTES);
@@ -400,6 +446,10 @@ export function decodeGlobals(payload, off = 0) {
 /**
  * SET_EQ_BAND wire layout:
  * [0]=band_idx, [1]=type, [2..3]=freq_hz(u16 LE), [4..5]=q*100(u16 LE), [6..7]=gain*10(i16 LE)
+ *
+ * @param {number} bandIdx
+ * @param {EqBand} band
+ * @returns {Uint8Array}
  */
 export function encodeSetEqBand(bandIdx, band) {
   if (!Number.isInteger(bandIdx) || bandIdx < 0 || bandIdx >= NUM_BANDS) {
@@ -416,6 +466,11 @@ export function encodeSetEqBand(bandIdx, band) {
   return buf;
 }
 
+/**
+ * @param {Uint8Array} payload
+ * @param {number} [off=0]
+ * @returns {SetEqBandAck}
+ */
 export function decodeSetEqBandAck(payload, off = 0) {
   assertBytesAvailable(payload, off, 1 + EQ_BAND_BYTES, "decodeSetEqBandAck");
   const view = new DataView(payload.buffer, payload.byteOffset + off, 1 + EQ_BAND_BYTES);
@@ -431,6 +486,11 @@ export function decodeSetEqBandAck(payload, off = 0) {
   };
 }
 
+/**
+ * @param {Uint8Array} payload
+ * @param {number} [off=0]
+ * @returns {DeviceInfo}
+ */
 export function decodeInfo(payload, off = 0) {
   assertBytesAvailable(payload, off, INFO_PAYLOAD_BYTES, "decodeInfo");
   const view = new DataView(payload.buffer, payload.byteOffset + off, INFO_PAYLOAD_BYTES);
@@ -455,6 +515,11 @@ export function decodeInfo(payload, off = 0) {
   };
 }
 
+/**
+ * @param {Uint8Array} payload
+ * @param {number} [off=0]
+ * @returns {NvmSaveResponse}
+ */
 export function decodeNvmSaveResponse(payload, off = 0) {
   assertBytesAvailable(payload, off, 1, "decodeNvmSaveResponse");
   const status = payload[off];
@@ -469,6 +534,12 @@ export function decodeNvmSaveResponse(payload, off = 0) {
   };
 }
 
+/**
+ * @param {number} opcode
+ * @param {number} seq
+ * @param {Uint8Array} [payload]
+ * @returns {Uint8Array}
+ */
 export function buildFrame(opcode, seq, payload = new Uint8Array(0)) {
   if (payload.byteLength > MAX_PAYLOAD_BYTES) {
     throw new RangeError(
@@ -552,6 +623,10 @@ export function tryExtractFrame(rxBuf) {
   return { frame: null, remaining, versionMismatch: null };
 }
 
+/**
+ * @param {number} sampleRateHz
+ * @returns {number}
+ */
 export function computeBudgetCycles(sampleRateHz) {
   if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0) {
     return Math.round((CPU_CLOCK_HZ * DMA_HALF_FRAMES) / 96000);
@@ -559,6 +634,10 @@ export function computeBudgetCycles(sampleRateHz) {
   return Math.round((CPU_CLOCK_HZ * DMA_HALF_FRAMES) / sampleRateHz);
 }
 
+/**
+ * @param {number} volReg
+ * @returns {string}
+ */
 export function formatVolumeDb(volReg) {
   if (volReg === 0xff) {
     return "Muted";
@@ -567,6 +646,10 @@ export function formatVolumeDb(volReg) {
   return `${volDb >= 0 ? "+" : ""}${volDb.toFixed(1)} dB`;
 }
 
+/**
+ * @param {number} powerState
+ * @returns {PowerStateMeta}
+ */
 export function getPowerStateMeta(powerState) {
   return (
     POWER_STATES[powerState] || {

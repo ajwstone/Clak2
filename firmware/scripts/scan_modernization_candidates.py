@@ -6,17 +6,17 @@ Scans inc/clak2 and src/ for:
 2. Duplicate algorithms between static and dynamic spans.
 3. Channel-symmetric math that can be factored into a helper.
 4. Manual strided indexing that could use C++23 ranges.
-5. Magic-number profile branches.
 6. Enum switches missing std::unreachable().
 7. Missing [[nodiscard]] on const query getters.
 8. Verbose static_cast<std::underlying_type_t<...>> instead of std::to_underlying.
 9. Upward layer includes violating the one-way dependency DAG (RULE-DAG-01).
 10. ARM/Thumb preprocessor guards missing CLAK2_HOST_BUILD consistency (RULE-GUARD-01).
-11. Direct std::isnan/isinf/isfinite calls unsafe under -ffast-math (RULE-MATH-01).
+11. Prefer bitwise clak2::dsp::fast_math over std::isnan/isinf/isfinite in hot DSP paths (RULE-MATH-01).
 12. Compound assignment (|=, &=, ^=, +=, -=) on volatile expressions (RULE-VOLATILE-01).
 13. Hardware driver classes missing Rule-of-Zero deleted copy constructor (RULE-ROZ-01).
 14. Host-visible CMSIS/LL hardware constants missing static_assert parity in src/target/stm32h7/ (RULE-PARITY-01).
 15. Duplicated const and non-const member function overload pairs (RULE-DEDUP-03).
+16. Boot safety invariants in bsp/ and clak2_app_main() (RULE-BOOT-01).
 """
 
 import os
@@ -155,8 +155,6 @@ def scan_text(content: str, filepath: Path, findings_out=None, target_cpp_corpus
         # Look for loops stepping by 2 on float buffers without views::chunk
         if re.search(r"for\s*\([^;]+;\s*[^;]+;\s*[a-zA-Z0-9_]+\s*\+=\s*2\)", line):
             emit("RULE-MODERN-01", "INFO", line_idx, "Manual strided loop (i += 2) can use std::views::chunk(2)")
-
-    # Rule 5: Legacy CrossfeedMode check removed (unused on STM32H7B0 CLAK2).
 
     # Rule 6: Enum Switches Missing std::unreachable()
     for line_idx, line in enumerate(lines_no_comments, start=1):

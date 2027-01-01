@@ -29,7 +29,8 @@ namespace clak2::app {
 /// DTCM `.bss` rather than `.data` LMA.
 struct AudioStreamScratch {
   static constexpr size_t kHalfBufferFrames = kSaiDmaHalfStereoFrames;
-  static constexpr size_t kMaxBytesPerFrame = 8U; // 24-in-32-bit stereo
+  static constexpr size_t kMaxBytesPerFrame =
+      8U; // >= 6 B/frame (24-bit packed stereo) with alignment headroom
   static constexpr size_t kRawPcmBufferBytes =
       kHalfBufferFrames * kMaxBytesPerFrame;
 

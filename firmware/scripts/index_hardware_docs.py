@@ -5,7 +5,7 @@ Offline Hardware Reference PDF Indexer for CLAK2 Firmware.
 Extracts layout-preserved text per physical page via Poppler `pdftotext -layout`,
 parses Table of Contents entries and running chapter/section headings, indexes
 all pages into a gitignored SQLite FTS5 database (`.cache/hw_docs.sqlite`), and
-records deterministic SHA-256 metadata in `docs/references/manifest.json`.
+records deterministic SHA-256 metadata in `hardware/reference/manifest.json`.
 """
 
 import argparse
@@ -22,7 +22,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REF_DIR = PROJECT_ROOT.parent / "hardware" / "reference"
 DEFAULT_DB_PATH = PROJECT_ROOT / ".cache" / "hw_docs.sqlite"
-DEFAULT_MANIFEST_PATH = PROJECT_ROOT / "docs" / "references" / "manifest.json"
+DEFAULT_MANIFEST_PATH = DEFAULT_REF_DIR / "manifest.json"
 
 KNOWN_PREFIX_RE = re.compile(
     r"^([a-z]{2,6}\d{3,5}[a-z]?|pcm\d{4}|m24c\d{2}|uac\d+|audio\d+|frmts\d+)\b",

@@ -15,6 +15,10 @@
 #include "clak2/dsp/soft_clipper.hpp"
 #include "clak2/dsp/svf_eq.hpp"
 
+/// @file dsp_pipeline.hpp
+/// @brief Real-time CLAK2 DSP pipeline (DC blocker, 10-band SVF EQ, BS2B
+/// crossfeed, soft clipper, Q31 output).
+
 namespace clak2::dsp {
 
 /// @brief User-facing parameters for DcBlocker.
@@ -207,9 +211,13 @@ public:
     return last_output_frame_;
   }
 
+  /// @brief Processes `valid_frames` of stereo float audio through the DSP
+  /// chain, tapers any underrun to zero, and formats Q31 I2S output.
   void ProcessToQ31(std::span<StereoFrame> frames, size_t valid_frames,
                     std::span<SampleQ31> out_pcm) noexcept;
 
+  /// @brief Unpacks interleaved 16/24-bit raw PCM into `tile_frames`, runs
+  /// the DSP chain with underrun concealment, and formats Q31 output.
   [[nodiscard]] size_t
   UnpackAndProcessToQ31(std::span<const uint8_t> raw_pcm, AudioFormat format,
                         std::span<StereoFrame> tile_frames,

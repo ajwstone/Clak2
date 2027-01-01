@@ -489,4 +489,35 @@ describe("AppController", () => {
 
     ctrl.dispose();
   });
+
+  it("omits null wear counters in NVM toasts and handles null profiles store", async () => {
+    const clock = makeFakeClock();
+    const transport = new MockTransport();
+    const toasts = [];
+    const ctrl = new AppController({
+      transport,
+      profiles: null,
+      timers: clock.timers,
+      now: clock.now,
+      onToast: (msg, kind) => toasts.push({ msg, kind }),
+    });
+
+    await ctrl.connect();
+    transport.nvmOutcome = { status: STATUS.OK, writes: null, erases: null };
+    assert.deepEqual(await ctrl.saveToNvm(), { ok: true, status: STATUS.OK });
+    assert.ok(toasts.some((t) => t.msg === "Saved to DAC Flash."));
+
+    clock.advance(NVM_COOLDOWN_MS + 10);
+    transport.nvmOutcome = { status: STATUS.NO_CHANGE, writes: null, erases: null };
+    assert.deepEqual(await ctrl.saveToNvm(), { ok: true, status: STATUS.NO_CHANGE });
+    assert.ok(toasts.some((t) => t.msg === "Already saved (0 Flash writes)."));
+    assert.ok(toasts.every((t) => !t.msg.includes("nullW")));
+
+    assert.equal(ctrl.saveProfile("Test"), null);
+    assert.equal(await ctrl.loadProfile(0), false);
+    assert.equal(ctrl.deleteProfile(0), false);
+    assert.equal(ctrl.importProfilesJson("[]"), null);
+
+    ctrl.dispose();
+  });
 });

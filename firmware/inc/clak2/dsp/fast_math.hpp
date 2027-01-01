@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <numbers>
 
+/// @file fast_math.hpp
+/// @brief Bit-exact IEEE-754 finite/NaN helpers and compact single-precision
+/// exp10f().
+
 namespace clak2::dsp::fast_math {
 
 /// @brief Bit-exact IEEE-754 finite check (normal, subnormal, zero).

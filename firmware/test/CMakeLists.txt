@@ -71,7 +71,7 @@ clak2_configure_test_target(clak2_host_tests)
 include(GoogleTest)
 gtest_discover_tests(clak2_host_tests)
 
-# Dedicated optimized (-O2) host DSP verification executable matching target FPU flags
+# Dedicated optimized (-O2) host DSP verification executable with target math/FPU contraction flags
 add_executable(clak2_test_dsp_fast_math ${CLAK2_TEST_DSP_SOURCES})
 clak2_configure_test_target(clak2_test_dsp_fast_math)
 target_compile_options(clak2_test_dsp_fast_math PRIVATE

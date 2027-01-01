@@ -31,6 +31,8 @@ public:
   PowerStateMachine(PowerStateMachine &&) = delete;
   PowerStateMachine &operator=(PowerStateMachine &&) = delete;
 
+  /// @brief Transitions from boot into non-blocking TPS65131 rail startup,
+  /// muting DAC XSMT and clearing TPS65131 power-save mode.
   bool BeginRailStartup() noexcept {
     PowerState expected = PowerState::kBoot;
     if (!state_.compare_exchange_strong(expected, PowerState::kRailsStabilizing,
@@ -57,6 +59,8 @@ public:
     return true;
   }
 
+  /// @brief Advances non-blocking rail power-save and RAIL_EN settle timers
+  /// and arms COMP1/2 once analog rails stabilize.
   PowerState PollSequencing() noexcept {
     const PowerState cur = state_.load(std::memory_order_acquire);
     if (cur != PowerState::kRailsStabilizing) {
@@ -68,6 +72,8 @@ public:
                              : AdvancePwrSvSettling(now_ms);
   }
 
+  /// @brief Transitions from `kSystemReady` to `kStreamingPlaying` and
+  /// unmutes DAC XSMT unless host-muted.
   bool RequestStartStreaming() noexcept {
     PowerState expected = PowerState::kSystemReady;
     if (!state_.compare_exchange_strong(expected, PowerState::kStreamingPlaying,
@@ -79,6 +85,8 @@ public:
     return host_muted_ ? true : ApplyUnmuteWithToctouGuard();
   }
 
+  /// @brief Mutes DAC XSMT and transitions from `kStreamingPlaying` back to
+  /// `kSystemReady`.
   void RequestStopStreaming() noexcept {
     hw_.SetDacXsmt(false); // Always mute first before leaving streaming state.
     PowerState expected = PowerState::kStreamingPlaying;
@@ -115,6 +123,8 @@ public:
     return true;
   }
 
+  /// @brief Applies or clears the USB Audio host mute request with TOCTOU
+  /// fault checking on unmute.
   void SetHostMute(bool muted) noexcept {
     host_muted_ = muted;
     if (muted) {
@@ -124,11 +134,15 @@ public:
     }
   }
 
+  /// @brief Executes emergency rail/mute shutdown and latches `kRailFault`
+  /// from COMP1/2 ISR context.
   void OnRailFaultIsr() noexcept {
     hw_.EmergencyShutdown();
     LatchFault(PowerState::kRailFault);
   }
 
+  /// @brief Executes emergency rail/mute shutdown and latches `kThermalFault`
+  /// from DTS ISR context.
   void OnThermalFaultIsr() noexcept {
     hw_.EmergencyShutdown();
     LatchFault(PowerState::kThermalFault);

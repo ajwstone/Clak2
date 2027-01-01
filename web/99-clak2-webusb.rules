@@ -1,7 +1,7 @@
 # CLAK2 USB-C DAC (STM32H7B0) WebUSB udev rule for non-root access on Linux.
 #
 # Install:
-#   sudo cp firmware/web/99-clak2-webusb.rules /etc/udev/rules.d/
+#   sudo cp web/99-clak2-webusb.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules
 #   sudo udevadm trigger
 

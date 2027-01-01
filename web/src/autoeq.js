@@ -37,6 +37,20 @@ const PREAMP_RE = /^Preamp:\s*([+-]?\d+(?:\.\d+)?)\s*dB/i;
 const FILTER_RE =
   /^Filter(?:\s+\d+)?\s*:\s*(ON|OFF)\s+([A-Za-z]+)\s+Fc\s+([+-]?\d+(?:\.\d+)?)\s*Hz(?:\s+Gain\s+([+-]?\d+(?:\.\d+)?)\s*dB)?(?:\s+Q\s+([+-]?\d+(?:\.\d+)?))?/i;
 
+/**
+ * @typedef {object} AutoEqParseResult
+ * @property {number} preampDb
+ * @property {import("./protocol.js").EqBand[]} bands
+ * @property {number} activeCount
+ * @property {number} skippedOffCount
+ * @property {number} truncatedCount
+ * @property {string[]} warnings
+ */
+
+/**
+ * @param {string | null | undefined} text
+ * @returns {AutoEqParseResult}
+ */
 export function parseAutoEqText(text) {
   const lines = String(text ?? "").split(/\r?\n/);
   let preampDb = 0.0;
@@ -107,6 +121,10 @@ export function parseAutoEqText(text) {
   };
 }
 
+/**
+ * @param {import("./protocol.js").DspConfig} cfg
+ * @returns {string}
+ */
 export function exportAutoEqText(cfg) {
   const c = sanitizeConfig(cfg);
   const out = [`Preamp: ${c.preampDb.toFixed(1)} dB`];

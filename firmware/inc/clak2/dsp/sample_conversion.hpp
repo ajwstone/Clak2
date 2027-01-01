@@ -12,6 +12,10 @@
 #include "clak2/common.hpp"
 #include "clak2/dsp/fast_math.hpp"
 
+/// @file sample_conversion.hpp
+/// @brief Zero-allocation PCM input/output formatters and linear-taper
+/// underrun concealment.
+
 namespace clak2::dsp {
 
 /// @brief Scale factor to convert 32-bit I2S/Q31 samples to float [-1.0, 1.0]

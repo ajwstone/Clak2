@@ -94,4 +94,13 @@ describe("Cytomic/ZDF SVF analytical response", () => {
     const bypassed = sampleCascadeResponse(cfg, 96000, { steps: 10 });
     assert.equal(bypassed.totalDb[5], 0.0);
   });
+
+  it("handles null config and invalid sweep parameters in sampleCascadeResponse", () => {
+    const res = sampleCascadeResponse(null, 0, { minFreq: -10, maxFreq: 5, steps: 0 });
+    assert.equal(res.freqs.length, 257);
+    assert.equal(res.totalDb.length, 257);
+    assert.equal(res.preampDb, 0.0);
+    assert.ok(res.freqs.every((f) => Number.isFinite(f) && f > 0));
+    assert.ok(res.totalDb.every((db) => db === 0.0));
+  });
 });

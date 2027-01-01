@@ -7,7 +7,7 @@ Zero-dependency, offline-safe browser control UI for the **CLAK2 STM32H7B0VBT6**
 On Linux, install the provided udev rule so Chromium/Chrome/Edge can open the vendor bulk interface without root:
 
 ```bash
-sudo cp 99-clak2-webusb.rules /etc/udev/rules.d/
+sudo cp web/99-clak2-webusb.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```

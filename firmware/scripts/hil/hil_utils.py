@@ -40,7 +40,7 @@ FAULT_DIAG_MAGIC = 0x434C4B32
 
 
 def detect_stlink_serial_port() -> str:
-    """Finds the ST-LINK V3 virtual COM port (/dev/serial/by-id/*STLINK* or /dev/ttyACM0)."""
+    """Finds the ST-LINK V3 virtual COM port (/dev/serial/by-id/*STLINK*, /dev/ttyACM0, or /dev/ttyUSB0)."""
     matches = sorted(glob.glob("/dev/serial/by-id/*STLINK*"))
     if matches:
         return str(Path(matches[0]).resolve())

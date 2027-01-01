@@ -7,6 +7,26 @@ import { sanitizeConfig } from "./protocol.js";
 
 export const STORAGE_KEY = "clak2_webusb_profiles_v1";
 
+/**
+ * @typedef {object} ProfileEntry
+ * @property {string} name
+ * @property {string} savedAt
+ * @property {import("./protocol.js").DspConfig} config
+ */
+
+/**
+ * @typedef {object} ProfileStorage
+ * @property {(key: string) => string | null} getItem
+ * @property {(key: string, value: string) => void} setItem
+ * @property {(key: string) => void} [removeItem]
+ */
+
+/**
+ * @typedef {object} ProfileImportResult
+ * @property {number} imported
+ * @property {number} total
+ */
+
 function getDefaultStorage() {
   try {
     return globalThis.localStorage ?? null;
@@ -15,7 +35,11 @@ function getDefaultStorage() {
   }
 }
 
+/** Persistent local profile store backed by `Storage`. */
 export class ProfileStore {
+  /**
+   * @param {{ storage?: ProfileStorage | null, key?: string, now?: () => string }} [options]
+   */
   constructor({
     storage = getDefaultStorage(),
     key = STORAGE_KEY,
@@ -26,6 +50,9 @@ export class ProfileStore {
     this.now = now;
   }
 
+  /**
+   * @returns {ProfileEntry[]}
+   */
   list() {
     if (!this.storage) return [];
     try {
@@ -50,6 +77,11 @@ export class ProfileStore {
     this.storage.setItem(this.key, JSON.stringify(entries));
   }
 
+  /**
+   * @param {string} name
+   * @param {import("./protocol.js").DspConfig} config
+   * @returns {ProfileEntry}
+   */
   save(name, config) {
     const trimmed = String(name ?? "").trim();
     if (!trimmed) {
@@ -71,6 +103,10 @@ export class ProfileStore {
     return entry;
   }
 
+  /**
+   * @param {number} index
+   * @returns {ProfileEntry | null}
+   */
   remove(index) {
     const entries = this.list();
     if (!Number.isInteger(index) || index < 0 || index >= entries.length) {
@@ -81,10 +117,18 @@ export class ProfileStore {
     return removed;
   }
 
+  /**
+   * @returns {string}
+   */
   exportJson() {
     return JSON.stringify(this.list(), null, 2);
   }
 
+  /**
+   * @param {string} jsonText
+   * @param {{ merge?: boolean }} [options]
+   * @returns {ProfileImportResult}
+   */
   importJson(jsonText, { merge = true } = {}) {
     let parsed;
     try {

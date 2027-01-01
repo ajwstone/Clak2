@@ -9,6 +9,10 @@
 
 #include "clak2/common.hpp"
 
+/// @file dsp_chain.hpp
+/// @brief Zero-heap variadic compile-time DSP stage concept and
+/// block-processing chain.
+
 namespace clak2::dsp {
 
 /// @brief Concept for a portable block-wise stereo DSP stage composable in

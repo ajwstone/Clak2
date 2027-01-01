@@ -48,7 +48,7 @@ void Stm32H7Lpuart1::Initialize() noexcept {
     gpio::ConfigureAfPin(GPIOB, LL_GPIO_PIN_6, LL_GPIO_AF_8,
                          LL_GPIO_SPEED_FREQ_HIGH, LL_GPIO_PULL_NO, false);
 
-    // PB7: LPUART1_RX (AF8, pull-up; reserved for future commands).
+    // PB7: LPUART1_RX (AF8, pull-up; polled via TryReadByte() for DSP CLI).
     gpio::ConfigureAfPin(GPIOB, LL_GPIO_PIN_7, LL_GPIO_AF_8,
                          LL_GPIO_SPEED_FREQ_HIGH, LL_GPIO_PULL_UP, false);
 

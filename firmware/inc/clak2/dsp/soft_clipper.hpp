@@ -7,6 +7,9 @@
 #include "clak2/common.hpp"
 #include "clak2/dsp/fast_math.hpp"
 
+/// @file soft_clipper.hpp
+/// @brief Branchless C1-continuous cubic soft-knee headroom clipper stage.
+
 namespace clak2::dsp {
 
 /// @brief Default soft-clipper knee threshold (-1.5 dBFS).

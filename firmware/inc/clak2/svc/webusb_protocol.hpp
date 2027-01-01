@@ -149,7 +149,7 @@ FinalizeFrameInPlace(WebUsbOpcode opcode, uint16_t seq, size_t payload_len,
 } // namespace webusb_detail
 
 /// @brief Zero-heap superloop WebUSB vendor bulk command service.
-/// All RX/TX buffers live inside the object (constinit global in DTCM).
+/// All RX/TX buffers live inline inside the object (DTCM .bss on target).
 class WebUsbDspService {
 public:
   constexpr WebUsbDspService() noexcept = default;

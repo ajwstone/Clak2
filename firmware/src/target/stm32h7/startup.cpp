@@ -235,7 +235,7 @@ void clak2_boot_init() noexcept {
   SCB_EnableICache();
   SCB_EnableDCache();
 
-  // 7. Run static C++ constructors and enter main().
+  // 7. Run static C++ constructors and enter clak2_app_main().
   for (InitFn *fn = _preinit_array_start; fn < _preinit_array_end; ++fn) {
     (*fn)();
   }

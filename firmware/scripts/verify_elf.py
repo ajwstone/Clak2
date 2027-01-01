@@ -156,7 +156,7 @@ def run_cmd(cmd: list[str]) -> str:
 
 
 def parse_sections(size_out: str) -> dict[str, tuple[int, int]]:
-    """Return {section_name: (size_bytes, addr)} from `size -A -d` output."""
+    """Returns {section_name: (size_bytes, addr)} from `size -A -d` output."""
     sections: dict[str, tuple[int, int]] = {}
     for line in size_out.splitlines():
         m = re.match(r"^(\.[A-Za-z0-9_]+)\s+([0-9]+)\s+([0-9]+)", line.strip())
@@ -166,7 +166,7 @@ def parse_sections(size_out: str) -> dict[str, tuple[int, int]]:
 
 
 def parse_symbols(nm_out: str) -> list[tuple[int, int | None, str, str]]:
-    """Return list of (addr, size_or_none, type_char, name) from `nm -C -S`."""
+    """Returns list of (addr, size_or_none, type_char, name) from `nm -C -S`."""
     syms: list[tuple[int, int | None, str, str]] = []
     # With size:    00000400 000000a0 T COMP_IRQHandler
     # Without size: 20004400 A _estack
@@ -533,7 +533,7 @@ def _parse_stack_sizes_section(readobj_out: str) -> dict[str, int]:
 
 
 def _parse_disasm_call_graph(disasm_raw: str) -> tuple[dict[str, set[str]], dict[str, int]]:
-    """Parse non-demangled objdump -d output into (calls_map, fallback_frame_sizes)."""
+    """Parses non-demangled objdump -d output into (calls_map, fallback_frame_sizes)."""
     calls: dict[str, set[str]] = {}
     fallback_sizes: dict[str, int] = {}
     current_func: str | None = None

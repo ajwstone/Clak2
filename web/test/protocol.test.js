@@ -337,4 +337,11 @@ describe("telemetry and static path helpers", () => {
     assert.equal(resolveStaticPath(root, "/index.html\0.txt"), null);
     assert.equal(resolveStaticPath(root, "/%E0%A4%A"), null);
   });
+
+  it("rejects out-of-bounds or invalid length in computeCrc32", () => {
+    const sample = new Uint8Array([1, 2, 3, 4]);
+    assert.throws(() => computeCrc32(sample, -1), RangeError);
+    assert.throws(() => computeCrc32(sample, 1.5), RangeError);
+    assert.throws(() => computeCrc32(sample, 5), RangeError);
+  });
 });

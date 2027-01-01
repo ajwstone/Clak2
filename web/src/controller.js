@@ -29,6 +29,81 @@ function defaultTimers() {
   };
 }
 
+/**
+ * @typedef {"info" | "ok" | "warn" | "err"} ToastKind
+ */
+
+/**
+ * @typedef {object} TelemetryView
+ * @property {string} rateText
+ * @property {string} streamText
+ * @property {string} volText
+ * @property {string} volRegText
+ * @property {string} cpuText
+ * @property {string} cyclesText
+ * @property {number} budgetCycles
+ * @property {string} isrText
+ * @property {string} usbText
+ * @property {string} stackText
+ * @property {string} underrunsText
+ * @property {string} underrunsSeverity
+ * @property {string} powerText
+ * @property {string} powerSeverity
+ * @property {string} nvmText
+ * @property {string} fwText
+ */
+
+/**
+ * @typedef {object} TimerDriver
+ * @property {(fn: () => void, ms: number) => number} setTimeout
+ * @property {(id: number | undefined) => void} clearTimeout
+ * @property {(fn: () => void, ms: number) => number} setInterval
+ * @property {(id: number | undefined) => void} clearInterval
+ */
+
+/**
+ * @typedef {object} TransportLike
+ * @property {() => boolean} isSupported
+ * @property {() => string} getDeviceName
+ * @property {(existingDevice?: any) => Promise<any>} connect
+ * @property {() => Promise<void>} disconnect
+ * @property {() => Promise<import("./protocol.js").DeviceInfo>} getInfo
+ * @property {() => Promise<import("./protocol.js").DspConfig>} getDspConfig
+ * @property {(cfg: import("./protocol.js").DspConfig) => Promise<{ status: number, config: import("./protocol.js").DspConfig | null }>} setDspConfig
+ * @property {(bandIdx: number, band: import("./protocol.js").EqBand) => Promise<{ status: number, bandIdx: number, band: import("./protocol.js").EqBand | null }>} setEqBand
+ * @property {(cfg: import("./protocol.js").GlobalsConfig | import("./protocol.js").DspConfig) => Promise<{ status: number, globals: import("./protocol.js").GlobalsConfig | null }>} setGlobal
+ * @property {() => Promise<{ status: number, config: import("./protocol.js").DspConfig | null }>} resetDsp
+ * @property {() => Promise<import("./protocol.js").NvmSaveResponse>} nvmSave
+ * @property {() => Promise<any[]>} [getAuthorizedDevices]
+ * @property {(cb: (device: any) => void) => void} [attachDisconnectListener]
+ * @property {() => void} [detachDisconnectListener]
+ */
+
+/**
+ * @typedef {object} AppSnapshot
+ * @property {boolean} connected
+ * @property {string} statusLabel
+ * @property {boolean} statusError
+ * @property {number} sampleRateHz
+ * @property {import("./protocol.js").DeviceInfo | null} info
+ * @property {TelemetryView} telemetry
+ * @property {boolean} hasNvm
+ * @property {boolean} dirty
+ * @property {number} nvmCooldownRemainingMs
+ * @property {import("./protocol.js").DspConfig} config
+ * @property {import("./profiles.js").ProfileEntry[]} profiles
+ */
+
+/**
+ * @typedef {object} NvmSaveActionResult
+ * @property {boolean} ok
+ * @property {number | null} status
+ */
+
+/**
+ * @param {import("./protocol.js").DeviceInfo | null | undefined} info
+ * @returns {TelemetryView}
+ */
 export function formatTelemetry(info) {
   if (!info) {
     return {
@@ -79,7 +154,19 @@ export function formatTelemetry(info) {
   };
 }
 
+/** DOM-free application state & WebUSB workflow coordinator for CLAK2 Studio. */
 export class AppController {
+  /**
+   * @param {object} options
+   * @param {TransportLike} options.transport
+   * @param {import("./profiles.js").ProfileStore | null} [options.profiles]
+   * @param {TimerDriver} [options.timers]
+   * @param {() => number} [options.now]
+   * @param {number} [options.debounceMs=60]
+   * @param {number} [options.pollIntervalMs=1000]
+   * @param {(snapshot: AppSnapshot) => void} [options.onStateChange]
+   * @param {(message: string, kind: ToastKind, durationMs: number) => void} [options.onToast]
+   */
   constructor({
     transport,
     profiles,
@@ -129,18 +216,30 @@ export class AppController {
     this.onToast(message, kind, durationMs);
   }
 
+  /**
+   * @returns {boolean}
+   */
   isDirty() {
     return this.connected && this.savedConfig !== null && !configEquals(this.config, this.savedConfig);
   }
 
+  /**
+   * @returns {number}
+   */
   getNvmCooldownRemainingMs() {
     return Math.max(0, this.nvmCooldownUntilMs - this.now());
   }
 
+  /**
+   * @returns {boolean}
+   */
   isNvmCooldownActive() {
     return this.getNvmCooldownRemainingMs() > 0;
   }
 
+  /**
+   * @returns {AppSnapshot}
+   */
   getSnapshot() {
     return {
       connected: this.connected,
@@ -157,6 +256,9 @@ export class AppController {
     };
   }
 
+  /**
+   * @returns {void}
+   */
   cancelPendingPushes() {
     if (this._globalTimer !== null) {
       this.timers.clearTimeout(this._globalTimer);
@@ -200,6 +302,9 @@ export class AppController {
     }, this.pollIntervalMs);
   }
 
+  /**
+   * @returns {Promise<boolean>}
+   */
   async pollOnce() {
     if (!this.connected) return false;
     try {
@@ -285,6 +390,9 @@ export class AppController {
     }
   }
 
+  /**
+   * @returns {Promise<boolean>}
+   */
   async connect() {
     if (!this.transport.isSupported()) {
       this.#toast(
@@ -297,6 +405,9 @@ export class AppController {
     return this.#completeConnect(null, true);
   }
 
+  /**
+   * @returns {Promise<boolean>}
+   */
   async tryAutoReconnect() {
     if (this.connected || typeof this.transport.getAuthorizedDevices !== "function") {
       return false;
@@ -312,6 +423,10 @@ export class AppController {
     }
   }
 
+  /**
+   * @param {boolean} [silent=false]
+   * @returns {Promise<void>}
+   */
   async disconnect(silent = false) {
     this.cancelPendingPushes();
     this.#stopPolling();
@@ -363,12 +478,23 @@ export class AppController {
     }, this.debounceMs);
   }
 
+  /**
+   * @param {Partial<import("./protocol.js").GlobalsConfig>} patch
+   * @param {{ immediate?: boolean }} [options]
+   * @returns {void}
+   */
   updateGlobals(patch, { immediate = false } = {}) {
     this.config = sanitizeConfig({ ...this.config, ...patch });
     this.#emit();
     this.#scheduleGlobalPush(immediate);
   }
 
+  /**
+   * @param {number} bandIdx
+   * @param {Partial<import("./protocol.js").EqBand>} patch
+   * @param {{ immediate?: boolean }} [options]
+   * @returns {void}
+   */
   updateBand(bandIdx, patch, { immediate = false } = {}) {
     if (!Number.isInteger(bandIdx) || bandIdx < 0 || bandIdx >= NUM_BANDS) {
       return;
@@ -380,6 +506,9 @@ export class AppController {
     this.#scheduleBandPush(bandIdx, immediate);
   }
 
+  /**
+   * @returns {Promise<boolean>}
+   */
   async pushGlobalsNow() {
     if (!this.connected) return false;
     try {
@@ -395,6 +524,10 @@ export class AppController {
     }
   }
 
+  /**
+   * @param {number} bandIdx
+   * @returns {Promise<boolean>}
+   */
   async pushBandNow(bandIdx) {
     if (!this.connected || !Number.isInteger(bandIdx) || bandIdx < 0 || bandIdx >= NUM_BANDS) {
       return false;
@@ -415,6 +548,9 @@ export class AppController {
     }
   }
 
+  /**
+   * @returns {Promise<boolean>}
+   */
   async pushFullConfig() {
     this.cancelPendingPushes();
     if (!this.connected) return false;
@@ -433,6 +569,9 @@ export class AppController {
     }
   }
 
+  /**
+   * @returns {Promise<boolean>}
+   */
   async resetDsp() {
     this.cancelPendingPushes();
     if (!this.connected) {
@@ -457,6 +596,9 @@ export class AppController {
     }
   }
 
+  /**
+   * @returns {Promise<NvmSaveActionResult>}
+   */
   async saveToNvm() {
     if (!this.connected) {
       this.#toast("Connect CLAK2 first to save to DAC Flash.", "warn");
@@ -489,17 +631,24 @@ export class AppController {
         };
       }
 
+      const hasCounters = res.writes !== null && res.erases !== null;
       if (res.status === STATUS.OK) {
         this.savedConfig = cloneConfig(this.config);
         this.#startNvmCooldown(NVM_COOLDOWN_MS);
         this.#emit();
-        this.#toast(`Saved to DAC Flash (${res.writes}W / ${res.erases}E).`, "ok");
+        this.#toast(
+          `Saved to DAC Flash${hasCounters ? ` (${res.writes}W / ${res.erases}E)` : ""}.`,
+          "ok",
+        );
         return { ok: true, status: res.status };
       }
       if (res.status === STATUS.NO_CHANGE) {
         this.savedConfig = cloneConfig(this.config);
         this.#emit();
-        this.#toast(`Already saved (0 Flash writes — ${res.writes}W / ${res.erases}E).`, "ok");
+        this.#toast(
+          `Already saved (0 Flash writes${hasCounters ? ` — ${res.writes}W / ${res.erases}E` : ""}).`,
+          "ok",
+        );
         return { ok: true, status: res.status };
       }
       if (res.status === STATUS.RATE_LIMITED) {
@@ -522,6 +671,10 @@ export class AppController {
     }
   }
 
+  /**
+   * @param {string} text
+   * @returns {Promise<import("./autoeq.js").AutoEqParseResult | null>}
+   */
   async importAutoEq(text) {
     const trimmed = String(text ?? "").trim();
     if (!trimmed) {
@@ -565,7 +718,12 @@ export class AppController {
     return parsed;
   }
 
+  /**
+   * @param {string} name
+   * @returns {import("./profiles.js").ProfileEntry | null}
+   */
   saveProfile(name) {
+    if (!this.profiles) return null;
     const trimmed = String(name ?? "").trim();
     if (!trimmed) {
       this.#toast("Enter a profile name first.", "warn");
@@ -577,7 +735,12 @@ export class AppController {
     return entry;
   }
 
+  /**
+   * @param {number} index
+   * @returns {Promise<boolean>}
+   */
   async loadProfile(index) {
+    if (!this.profiles) return false;
     const list = this.profiles.list();
     const prof = list[index];
     if (!prof) return false;
@@ -592,7 +755,12 @@ export class AppController {
     return true;
   }
 
+  /**
+   * @param {number} index
+   * @returns {boolean}
+   */
   deleteProfile(index) {
+    if (!this.profiles) return false;
     const removed = this.profiles.remove(index);
     if (!removed) return false;
     this.#emit();
@@ -600,7 +768,12 @@ export class AppController {
     return true;
   }
 
+  /**
+   * @param {string} jsonText
+   * @returns {import("./profiles.js").ProfileImportResult | null}
+   */
   importProfilesJson(jsonText) {
+    if (!this.profiles) return null;
     try {
       const res = this.profiles.importJson(jsonText, { merge: true });
       this.#emit();
@@ -612,6 +785,9 @@ export class AppController {
     }
   }
 
+  /**
+   * @returns {void}
+   */
   dispose() {
     this.cancelPendingPushes();
     this.#stopPolling();

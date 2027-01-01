@@ -3,8 +3,8 @@
 Context-Bounded Hardware Reference PDF Query CLI for CLAK2 Firmware.
 
 Provides strictly capped subcommands (`list`, `toc`, `search`, `page`, `render`)
-over `.cache/hw_docs.sqlite` so agents can verify STM32H7B0 RM0492, ES0561
-errata, IC datasheets, and schematics without ever flooding LLM context.
+over `.cache/hw_docs.sqlite` so agents can verify STM32H7B0 RM0455, DS13196,
+PM0253, IC datasheets, and schematics without ever flooding LLM context.
 """
 
 import argparse
@@ -288,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_search = sub.add_parser("search", help="BM25 full-text search across pages")
     p_search.add_argument("query")
-    p_search.add_argument("--doc", default=None, help="Restrict to DOC_ID (e.g. RM0492, ES0561)")
+    p_search.add_argument("--doc", default=None, help="Restrict to DOC_ID (e.g. RM0455, DS13196, PCM5122)")
     p_search.add_argument("--limit", type=int, default=6)
 
     p_page = sub.add_parser("page", help="Read 1..2 layout-preserved pages")

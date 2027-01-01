@@ -37,7 +37,7 @@ if(CMAKE_CROSSCOMPILING)
     HSE_VALUE=12288000UL
   )
 
-  # TinyUSB 0.21.0 device stack (UAC1 Full-Speed DWC2 Slave/FIFO mode).
+  # TinyUSB 0.21.0 device stack (UAC1 + Vendor Bulk Full-Speed DWC2 Slave/FIFO mode).
   set(TINYUSB_DIR "${CLAK2_EXT_DIR}/tinyusb")
   add_library(clak2_tinyusb STATIC
     "${TINYUSB_DIR}/src/tusb.c"

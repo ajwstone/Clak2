@@ -6,6 +6,10 @@
 
 #include "clak2/common.hpp"
 
+/// @file audio_tile.hpp
+/// @brief Statically allocated stereo float audio tile buffer for block-wise
+/// DSP processing.
+
 namespace clak2::dsp {
 
 /// @brief Statically allocated intermediate stereo audio tile holding up to

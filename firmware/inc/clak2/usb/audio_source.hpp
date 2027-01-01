@@ -57,13 +57,27 @@ public:
   TinyUsbAudioSourceDriver(TinyUsbAudioSourceDriver &&) = delete;
   TinyUsbAudioSourceDriver &operator=(TinyUsbAudioSourceDriver &&) = delete;
 
+  /// @brief Installs custom backend ops (primarily for host unit tests).
   void SetBackendOps(UsbAudioBackendOps ops) noexcept { ops_ = ops; }
 
+  /// @brief Returns the number of whole audio frames currently available in the
+  /// USB OUT FIFO.
   [[nodiscard]] size_t AvailableFrames(size_t bytes_per_frame) const noexcept;
+
+  /// @brief Reads whole audio frames up to `dst` capacity from the USB OUT
+  /// FIFO and returns the number of frames read.
   size_t ReadFrames(std::span<uint8_t> dst, size_t bytes_per_frame) noexcept;
+
+  /// @brief Reads whole audio frames into `dst` under one critical section,
+  /// returning both frames read and the pre-read FIFO level.
   [[nodiscard]] UsbAudioReadResult
   ReadFramesWithLevel(std::span<uint8_t> dst, size_t bytes_per_frame) noexcept;
+
+  /// @brief Clears all buffered data from the USB audio OUT FIFO under critical
+  /// section.
   void ClearFifo() noexcept;
+
+  /// @brief Returns true if the USB audio function is mounted and configured.
   [[nodiscard]] bool IsMounted() const noexcept;
 
 private:

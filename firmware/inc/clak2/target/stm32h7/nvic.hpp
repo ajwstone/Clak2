@@ -18,8 +18,8 @@ public:
   Stm32H7Nvic(Stm32H7Nvic &&) = delete;
   Stm32H7Nvic &operator=(Stm32H7Nvic &&) = delete;
 
-  /// @brief Configures NVIC priority group 3 (4 preemption bits, 0
-  /// subpriority).
+  /// @brief Configures NVIC Priority Group 4 (PRIGROUP = 3: 4 preemption bits,
+  /// 0 subpriority bits).
   static void ConfigureGrouping() noexcept;
 
   /// @brief Sets preemption priority for the given logical IRQ.

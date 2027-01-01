@@ -3,6 +3,10 @@
 #include <cstdint>
 #include <type_traits>
 
+/// @file platform.hpp
+/// @brief Target/host platform predicates, compiler section attributes, and
+/// Cortex-M7 memory/sync helpers.
+
 // Single authoritative preprocessor predicate for ARM Cortex-M7 target vs host
 // builds (enforced by RULE-GUARD-01). Prefer `if constexpr (kIsArmTarget)` in
 // function bodies whenever symbols are declared on both targets; use
@@ -57,7 +61,7 @@
 #define CLAK2_NO_LOOP_BUILTIN
 #endif
 
-// Targeted hot-path hint for 48 kHz ARM DSP audio paths (paired with -O3 on
+// Targeted hot-path hint for 48/96 kHz ARM DSP audio paths (paired with -O3 on
 // CLAK2_DSP_SOURCES while the rest of the firmware builds compactly at -Os).
 #if CLAK2_ARM_TARGET
 #ifdef __clang__

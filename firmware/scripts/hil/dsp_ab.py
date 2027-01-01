@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live glitch-free CLAK2 crossfeed/clipper A/B testing and blind ABX over LPUART1."""
+"""Live glitch-free CLAK2 crossfeed/clipper/EQ A/B testing and blind ABX over LPUART1."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ ABX_TRIALS = 10
 def _send_raw_wait_ack(
     ser: serial.Serial, payload: bytes, timeout_s: float = 1.0
 ) -> dict[str, Any] | None:
-    """Send raw command bytes after flushing RX and wait for an NDJSON dsp_ack frame."""
+    """Sends raw command bytes after flushing RX and waits for an NDJSON dsp_ack frame."""
     ser.reset_input_buffer()
     ser.write(payload)
     ser.flush()
@@ -101,19 +101,19 @@ def _send_raw_wait_ack(
 
 
 def send_cmd(ser: serial.Serial, ch: str, timeout_s: float = 1.0) -> dict[str, Any] | None:
-    """Send a single-byte DSP command and wait for its NDJSON dsp_ack frame."""
+    """Sends a single-byte DSP command and waits for its NDJSON dsp_ack frame."""
     return _send_raw_wait_ack(ser, ch.encode("ascii"), timeout_s=timeout_s)
 
 
 def send_line_cmd(
     ser: serial.Serial, line: str, timeout_s: float = 1.0
 ) -> dict[str, Any] | None:
-    """Send a ':'-prefixed line DSP command and wait for its NDJSON dsp_ack frame."""
+    """Sends a ':'-prefixed line DSP command and waits for its NDJSON dsp_ack frame."""
     return _send_raw_wait_ack(ser, f":{line}\n".encode("ascii"), timeout_s=timeout_s)
 
 
 def parse_autoeq_file(path: Path) -> tuple[float, list[tuple[int, int, int, int, int]]]:
-    """Parse an EqualizerAPO / AutoEQ .txt file into (preamp_db, [(idx, type, freq, q_x100, gain_x10), ...])."""
+    """Parses an EqualizerAPO / AutoEQ .txt file into (preamp_db, [(idx, type, freq, q_x100, gain_x10), ...])."""
     text = path.read_text(encoding="utf-8", errors="replace")
     tenths_db = 0
     bands: list[tuple[int, int, int, int, int]] = []
@@ -170,7 +170,7 @@ def parse_autoeq_file(path: Path) -> tuple[float, list[tuple[int, int, int, int,
 
 
 def format_ack_status(ack: dict[str, Any]) -> str:
-    """Format a dsp_ack payload into a human-readable preset + clipper + EQ summary."""
+    """Formats a dsp_ack payload into a human-readable preset + clipper + EQ summary."""
     cf = ack.get("cf")
     sc = ack.get("sc")
     cf_int = int(cf) if isinstance(cf, int) else -1
@@ -186,7 +186,7 @@ def format_ack_status(ack: dict[str, Any]) -> str:
 
 
 def binomial_p_value(correct: int, total: int) -> float:
-    """Compute exact one-tailed binomial p-value for p=0.5."""
+    """Computes exact one-tailed binomial p-value for p=0.5."""
     if total <= 0:
         return 1.0
     return sum(math.comb(total, k) for k in range(correct, total + 1)) / float(2**total)
@@ -224,7 +224,7 @@ def _print_help_banner() -> None:
 def _run_abx_session(
     ser: serial.Serial, fd: int, current_cf: int
 ) -> tuple[bool, int | None]:
-    """Run a 10-trial blind ABX session.
+    """Runs a 10-trial blind ABX session.
 
     Returns (exit_requested, last_cf).
     """

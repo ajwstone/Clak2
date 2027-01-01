@@ -11,6 +11,10 @@
 #include "clak2/common.hpp"
 #include "clak2/dsp/fast_math.hpp"
 
+/// @file svf_eq.hpp
+/// @brief 10-band Cytomic/ZDF state-variable filter (SVF) parametric equalizer
+/// stage.
+
 namespace clak2::dsp {
 
 /// @brief Maximum parametric EQ bands (matches AutoEQ / Oratory1990 profiles).

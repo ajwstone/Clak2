@@ -55,12 +55,12 @@ static_assert(alignof(StereoFrame) == 8,
 // (1536 % 32 == 0).
 inline constexpr size_t kSaiDmaBufferStereoFrames = 192U;
 inline constexpr size_t kSaiDmaHalfStereoFrames =
-    kSaiDmaBufferStereoFrames / 2U; // 96.
+    kSaiDmaBufferStereoFrames / 2U;
 inline constexpr size_t kSaiDmaBufferSamples =
-    kSaiDmaBufferStereoFrames * kAudioChannels;                         // 384.
-inline constexpr size_t kSaiDmaHalfSamples = kSaiDmaBufferSamples / 2U; // 192.
+    kSaiDmaBufferStereoFrames * kAudioChannels;
+inline constexpr size_t kSaiDmaHalfSamples = kSaiDmaBufferSamples / 2U;
 inline constexpr size_t kSaiDmaBufferBytes =
-    kSaiDmaBufferSamples * sizeof(SampleQ31); // 1536.
+    kSaiDmaBufferSamples * sizeof(SampleQ31);
 
 static_assert(kSaiDmaHalfStereoFrames * 2U == kSaiDmaBufferStereoFrames,
               "SAI DMA buffer frames must split evenly into two halves");

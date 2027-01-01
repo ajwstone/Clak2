@@ -41,20 +41,55 @@ struct AudioSystemHooks {
   void (*on_usb_unmount)(void *ctx) noexcept {nullptr};
 };
 
+/// @brief Registers application hooks invoked by USB audio and bus callbacks.
 void RegisterAudioSystemHooks(AudioSystemHooks hooks) noexcept;
+
+/// @brief Resets registered hooks, alternate setting, sample rate, and mute
+/// state to defaults.
 void ResetAudioCallbackState() noexcept;
 
+/// @brief Handles USB SET_INTERFACE for the audio streaming interface; returns
+/// false for unsupported interfaces or alternate settings.
 [[nodiscard]] bool HandleSetInterface(uint8_t itf, uint8_t alt) noexcept;
+
+/// @brief Handles endpoint close on interface change, stopping the stream while
+/// preserving the current sample rate.
 [[nodiscard]] bool HandleCloseEndpoint(uint8_t itf) noexcept;
+
+/// @brief Validates and applies a host sample-rate request (48 kHz only for
+/// Alt 2; 48 or 96 kHz for Alt 1).
 [[nodiscard]] bool HandleSetSampleRate(uint32_t rate_hz) noexcept;
+
+/// @brief Returns the currently selected USB audio sample rate in Hz.
 [[nodiscard]] uint32_t HandleGetSampleRate() noexcept;
+
+/// @brief Updates host mute state and invokes the registered mute hook.
 [[nodiscard]] bool HandleSetMute(bool muted) noexcept;
+
+/// @brief Returns the current host mute state.
 [[nodiscard]] bool HandleGetMute() noexcept;
+
+/// @brief Notifies application hooks of USB bus suspend and stops active audio
+/// streaming.
 void HandleSuspend() noexcept;
+
+/// @brief Notifies application hooks of USB bus resume and restarts streaming
+/// if an active alternate setting is selected.
 void HandleResume() noexcept;
+
+/// @brief Notifies application hooks of USB mount and resets the streaming
+/// interface to zero-bandwidth.
 void HandleMount() noexcept;
+
+/// @brief Notifies application hooks of USB unmount and resets the streaming
+/// interface to zero-bandwidth.
 void HandleUnmount() noexcept;
+
+/// @brief Returns the currently active USB audio streaming alternate setting.
 [[nodiscard]] uint8_t GetCurrentAltSetting() noexcept;
+
+/// @brief Computes TinyUSB FIFO-count feedback parameters for the given
+/// alternate setting.
 [[nodiscard]] AudioFeedbackConfig
 ComputeAudioFeedbackConfig(uint8_t alt_itf) noexcept;
 

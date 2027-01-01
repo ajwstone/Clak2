@@ -279,7 +279,7 @@ def dbfs(val: float) -> float:
 
 
 def a_weight_power(freqs: np.ndarray) -> np.ndarray:
-    """IEC 61672-1 A-weighting squared magnitude response at freqs (Hz)."""
+    """Computes IEC 61672-1 A-weighting squared magnitude response at freqs (Hz)."""
     f2 = np.maximum(freqs, 1e-6) ** 2
     num = (12194.0**2) * (f2**2)
     den = (
@@ -613,7 +613,7 @@ def svf_mag_db(
     preamp_db: float,
     bands: list[tuple[int, float, float, float]] | tuple[tuple[int, float, float, float], ...],
 ) -> np.ndarray:
-    """Analytical Cytomic/ZDF SVF cascade magnitude response in dB matching firmware SvfEq."""
+    """Computes analytical Cytomic/ZDF SVF cascade magnitude response in dB matching firmware SvfEq."""
     f = np.asarray(freqs, dtype=np.float64)
     if fs <= 0.0:
         return np.zeros_like(f, dtype=np.float64)

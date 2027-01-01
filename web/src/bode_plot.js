@@ -5,7 +5,7 @@
  * Features:
  * - ResizeObserver-backed HiDPI canvas rendering
  * - Drag handles to adjust frequency and gain
- * - Mouse wheel on a hovered/dragged handle to adjust Q (±5% step)
+ * - Mouse wheel on a hovered/dragged handle to adjust Q (1.05× / ÷1.05 step, min ±0.01)
  * - Escape key cancels an in-progress drag and restores the pre-drag band
  * - Dimmed curve and handles when EQ is bypassed
  */
@@ -51,7 +51,13 @@ function yToDb(y, plotH) {
   return PLOT.maxDb - t * (PLOT.maxDb - PLOT.minDb);
 }
 
+/** Interactive HTML5 Canvas Bode plot for the 10-band SVF EQ. */
 export class BodePlot {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {HTMLElement | null} readoutEl
+   * @param {{ onBandEdit?: (bandIdx: number, patch: Partial<import("./protocol.js").EqBand>) => void, onBandCommit?: (bandIdx: number) => void }} [options]
+   */
   constructor(
     canvas,
     readoutEl,
@@ -96,6 +102,11 @@ export class BodePlot {
     }
   }
 
+  /**
+   * @param {import("./protocol.js").DspConfig | null} config
+   * @param {number} sampleRateHz
+   * @returns {void}
+   */
   setData(config, sampleRateHz) {
     this.config = config;
     this.sampleRateHz = Number.isFinite(sampleRateHz) && sampleRateHz > 0 ? sampleRateHz : 48000;
@@ -255,7 +266,7 @@ export class BodePlot {
       try {
         this.canvas.releasePointerCapture(pid);
       } catch {
-        // ignore
+        // ignore if capture already lost
       }
     }
     if (origin) {
@@ -265,6 +276,9 @@ export class BodePlot {
     this.draw();
   }
 
+  /**
+   * @returns {void}
+   */
   draw() {
     if (!this.config) return;
     const canvas = this.canvas;
@@ -360,7 +374,7 @@ export class BodePlot {
     for (let b = 0; b < NUM_BANDS; b += 1) {
       const curve = sampled.bandDb[b];
       if (!curve) continue;
-      ctx.strokeStyle = BAND_COLORS[b] + bandAlpha;
+      ctx.strokeStyle = (BAND_COLORS[b] ?? "#94a3b8") + bandAlpha;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       for (let i = 0; i <= steps; i += 1) {
@@ -422,7 +436,7 @@ export class BodePlot {
       const hy = dbToY(meta.hasGain ? band.gainDb : 0, plotH);
       const isActive = this.dragBand === b || this.hoverBand === b;
 
-      ctx.fillStyle = BAND_COLORS[b];
+      ctx.fillStyle = BAND_COLORS[b] ?? "#94a3b8";
       ctx.beginPath();
       ctx.arc(hx, hy, isActive ? 7.5 : 5.5, 0, Math.PI * 2);
       ctx.fill();
@@ -444,6 +458,9 @@ export class BodePlot {
     ctx.strokeRect(PLOT.padL + 0.5, PLOT.padT + 0.5, plotW - 1, plotH - 1);
   }
 
+  /**
+   * @returns {void}
+   */
   destroy() {
     this.canvas.removeEventListener("pointerdown", this._onPointerDown);
     this.canvas.removeEventListener("pointermove", this._onPointerMove);

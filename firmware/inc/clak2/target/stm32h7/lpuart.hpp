@@ -9,7 +9,7 @@
 #include "clak2/pal/uart.hpp"
 
 /// @file lpuart.hpp
-/// @brief Non-blocking STM32H7B0VBT6 LPUART1 TX ring-buffer driver
+/// @brief Non-blocking STM32H7B0VBT6 LPUART1 TX ring-buffer & RX FIFO driver
 /// (`PB6`/`PB7` AF8, 115200 8N1) [REQ-PERIPH-04].
 
 namespace clak2::target::stm32h7 {
@@ -27,8 +27,8 @@ public:
   Stm32H7Lpuart1(Stm32H7Lpuart1 &&) = delete;
   Stm32H7Lpuart1 &operator=(Stm32H7Lpuart1 &&) = delete;
 
-  /// @brief Configures GPIOB PB6/PB7 AF8 and enables LPUART1 TX @ 115200 8N1
-  /// with hardware TX FIFO enabled.
+  /// @brief Configures GPIOB PB6/PB7 AF8 and enables LPUART1 TX/RX @ 115200
+  /// 8N1 with hardware TX/RX FIFOs enabled.
   void Initialize() noexcept;
 
   /// @brief Atomically enqueues all bytes of `data` or none if free space is
@@ -43,8 +43,11 @@ public:
   /// sticky ORE/FE/NE error flags so reception stays alive across glitches.
   [[nodiscard]] std::optional<uint8_t> TryReadByte() const noexcept;
 
+  /// @brief Returns true if the software TX ring buffer still holds unsent
+  /// bytes.
   [[nodiscard]] bool IsTxBusy() const noexcept;
 
+  /// @brief Returns true after Initialize() has completed.
   [[nodiscard]] bool IsInitialized() const noexcept;
 
 private:
